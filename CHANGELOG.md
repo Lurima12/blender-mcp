@@ -6,6 +6,8 @@ SemVer and documentation/checkpoint entries use ISO dates.
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-29
+
 ### Added
 - 2026-12-29: Initial spec pack (`AGENTS.md`, `INTERFACE.md`, `ARCHITECTURE.md`,
   `CRITERIA.md`, `PROGRESS.md`, `CHANGELOG.md`, MIT license, `.gitignore`).
@@ -45,6 +47,13 @@ SemVer and documentation/checkpoint entries use ISO dates.
   bridge first; the default installer path enables the add-on so opening
   Blender is enough; live render/export/file switching are covered by tests.
   Headless remains the automatic fallback.
+
+### Added (M3, 2026-12-29)
+- Clean-install and bundle verification: GitHub `uvx`/`pipx` installs, clean
+  `uvx` MCP stdio end-to-end workflow, unpacked MCPB entry end-to-end workflow,
+  GitHub release `v0.1.0` assets (`.mcpb`, wheel, sdist).
+- CI workflow installs with `uv venv --clear` (the uv setup action pre-creates
+  `.venv` on GitHub runners).
 
 ### Fixed during M1–M2
 - `_RestrictData` during add-on registration at Blender startup.
