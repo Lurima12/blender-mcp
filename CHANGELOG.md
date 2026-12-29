@@ -33,6 +33,13 @@ SemVer and documentation/checkpoint entries use ISO dates.
   now covers undo, backups, background worker responsiveness, live re-open, and
   fallback.
 
+### Release (2026-12-29)
+- GitHub release `v0.3.0` with `blender-mcp.mcpb`, wheel, and sdist:
+  https://github.com/Lurima12/blender-mcp/releases/tag/v0.3.0
+- Clean uvx/pipx installs print `blender-mcp 0.3.0`; unpacked `.mcpb` entry
+  prints 0.3.0; CI run 52551146965 (Python 3.12, 13 unit tests + ruff + gate)
+  passed on code commit `ca0fd7e`.
+
 ### Known limitations (0.3.0)
 - Undo is per bridge call; arbitrary Python or external side effects (files,
   exports) are not fully represented in Blender's undo stack. Use backups/git for

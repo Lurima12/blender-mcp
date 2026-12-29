@@ -2,10 +2,10 @@
 
 ```
 STATE
-milestone:      v0.3.0 Gelombang 2–3 + CR-2  updated: 2026-12-29  by: agent
-done:           live undo steps verified; backup snapshot tool; per-session headless isolation; save-dirty fix; 17 tests pass; docs updated
-in flight:      final build, checkpoint-v0.3.0 push, release v0.3.0, CI
-next:           build dist, verify clean install + bundles, publish v0.3.0, check CI
+milestone:      v0.3.0 shipped (Gelombang 2–3 + CR-2)  updated: 2026-12-29  by: agent
+done:           live undo steps; backup snapshots; per-session headless isolation; save dirty fix; 17 tests; clean uvx/pipx; release v0.3.0; CI green
+in flight:      none
+next:           none — remaining known limitations documented (undo scope, worker cost/paths, single live.json)
 blocked by:     none
 ```
 
@@ -80,6 +80,9 @@ GitHub repository `Lurima12/blender-mcp`.
 | 2026-12-29 | Live undo + backup (CR-2) | live integration test | `UndoTemp` reverted by `bpy.ops.ed.undo()` (FINISHED), bridge stayed live; backup `.blend` saved under `backups/files` from unsaved live session; headless backup also created |
 | 2026-12-29 | Headless isolation (CR-2) | integration test `test_two_headless_sessions_share_one_config_dir` | two `headless-<id>.ready` files, independent scenes A/B, closing first left second alive and its ready file intact |
 | 2026-12-29 | Full suite 0.3.0 | `.venv/bin/python -m pytest tests/unit tests/integration -q` | 17 passed in 62.13 s; ruff clean |
+| 2026-12-29 | Clean install 0.3.0 | `scripts/clean-install-check.sh` at `ca0fd7e` | clean uvx cache + pipx venv print `blender-mcp 0.3.0`; unpacked `.mcpb` entry prints 0.3.0 |
+| 2026-12-29 | Release v0.3.0 | `gh release create v0.3.0 dist/*` | `blender-mcp.mcpb`, `blender_mcp-0.3.0-py3-none-any.whl`, sdist at https://github.com/Lurima12/blender-mcp/releases/tag/v0.3.0 |
+| 2026-12-29 | GitHub Actions CI 0.3.0 | run 52551146965 on code commit `ca0fd7e` | success (ruff, checkpoint gate, 13 unit tests on Python 3.12) |
 
 ## Assumptions
 
