@@ -2,10 +2,10 @@
 
 ```
 STATE
-milestone:      M3 release verification  updated: 2026-12-29  by: agent
-done:           M0; M1 17-tool server (stdio/HTTP); M2 live-first Blender bridges, auto-enabling installer, doctor; 14 tests green; README/docs/.mcpb/CI; clean uvx+pipx; bundle e2e
-in flight:      final push, GitHub release v0.1.0 upload, CI run check
-next:           publish release assets, record CI + release URLs in final checkpoint commit
+milestone:      M3 complete — v0.1.0 shipped  updated: 2026-12-29  by: agent
+done:           M0-M3: 17 tools; live-first add-on + headless bridges; auto-enabling installer/doctor; 14 tests; README/docs/.mcpb; clean uvx+pipx; bundle e2e; release v0.1.0; CI green
+in flight:      none
+next:           none — ship future work from GitHub issues
 blocked by:     none
 ```
 
@@ -23,7 +23,7 @@ GitHub repository `Lurima12/blender-mcp`.
 | M0 | Spec pack, local repo, private GitHub repo, initial checkpoint | done 2026-12-29 (`checkpoint-v0.0.1`) |
 | M1 | Python package + MCP server (stdio, HTTP auth) + unit tests, no app bridge yet | done 2026-12-29 (`checkpoint-v0.1.0-rc.1`) |
 | M2 | Blender add-on/headless bridge + tools + real-app headless/live tests + installer/doctor | done 2026-12-29 (same checkpoint) |
-| M3 | `.mcpb`, README/docs, issue templates, CI, clean-install + release verification | verification passed locally; publish in flight |
+| M3 | `.mcpb`, README/docs, issue templates, CI, clean-install + release verification | done 2026-12-29 (`checkpoint-v0.1.0`; [release v0.1.0](https://github.com/Lurima12/blender-mcp/releases/tag/v0.1.0)) |
 
 ## Key decisions
 
@@ -67,7 +67,9 @@ GitHub repository `Lurima12/blender-mcp`.
 | 2026-12-29 | MCPB | `bash scripts/build-dist.sh`; `mcpb unpack`; `uv run ... server.py --version` | manifest valid; 64K bundle (29 files) packed; unpacked entry prints `blender-mcp 0.1.0` |
 | 2026-12-29 | MCPB e2e (headless) | MCP stdio via `uv run --directory <unpacked> server.py` | state, scene, cube, camera, light, save, Cycles render 160×120, Python all passed from bundle |
 | 2026-12-29 | Clean uvx e2e (GitHub) | `uvx --from git+https://github.com/Lurima12/blender-mcp.git blender-mcp` via MCP stdio | 17 tools; state/create scene/cube/material/python/save/Cycles render/GLB export passed from clean uv cache |
-| 2026-12-29 | Clean install (GitHub) | `bash scripts/clean-install-check.sh` | clean uvx cache + clean pipx venv both print `blender-mcp 0.1.0` (re-run after final push) |
+| 2026-12-29 | Clean install (GitHub) | `bash scripts/clean-install-check.sh` at `b871e00` | clean uvx cache + clean pipx venv both print `blender-mcp 0.1.0` |
+| 2026-12-29 | Release v0.1.0 | `gh release create v0.1.0 dist/*` | assets: `blender-mcp.mcpb` (65,553 B), wheel (47,880 B), sdist (58,725 B) at https://github.com/Lurima12/blender-mcp/releases/tag/v0.1.0 |
+| 2026-12-29 | GitHub Actions CI | run 52518295376 on code commit `079a50b` | success (ruff, checkpoint gate, 12 unit tests on Python 3.12) |
 
 ## Assumptions
 

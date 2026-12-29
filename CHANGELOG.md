@@ -49,11 +49,13 @@ SemVer and documentation/checkpoint entries use ISO dates.
   Headless remains the automatic fallback.
 
 ### Added (M3, 2026-12-29)
+- GitHub release `v0.1.0` with `blender-mcp.mcpb`, wheel, and sdist:
+  https://github.com/Lurima12/blender-mcp/releases/tag/v0.1.0
 - Clean-install and bundle verification: GitHub `uvx`/`pipx` installs, clean
-  `uvx` MCP stdio end-to-end workflow, unpacked MCPB entry end-to-end workflow,
-  GitHub release `v0.1.0` assets (`.mcpb`, wheel, sdist).
-- CI workflow installs with `uv venv --clear` (the uv setup action pre-creates
-  `.venv` on GitHub runners).
+  `uvx` MCP stdio end-to-end workflow, unpacked MCPB entry end-to-end workflow.
+- CI fixes: `uv venv --clear` because the uv setup action pre-creates `.venv`;
+  fake-bridge test event renamed from `_stop` to `_stop_event` so it does not
+  shadow `threading.Thread._stop` on Python 3.12.
 
 ### Fixed during M1–M2
 - `_RestrictData` during add-on registration at Blender startup.
