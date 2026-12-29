@@ -6,6 +6,13 @@ SemVer and documentation/checkpoint entries use ISO dates.
 
 ## [Unreleased]
 
+### Documentation
+- 2026-12-29: Recorded the remaining limitations and the 2026-12-30 backlog
+  (B-1 worker snapshots/read-only paths, B-2 undo/redo coverage, B-3 multiple
+  live Blenders, B-4 python dirty flag, B-5 Blender 4.x, B-6 worker
+  timeout/crash cleanup) in `PROGRESS.md`, `docs/DEVELOPMENT.md`, and the README;
+  removed a stale 0.2.0 known-issue line about missing undo. No code changes.
+
 ## [0.3.0] - 2026-12-29
 
 ### Added (Gelombang 2–3, CR-2)

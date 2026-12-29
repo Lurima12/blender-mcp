@@ -2,16 +2,16 @@
 
 ```
 STATE
-milestone:      v0.3.0 shipped (Gelombang 2–3 + CR-2)  updated: 2026-12-29  by: agent
-done:           live undo steps; backup snapshots; per-session headless isolation; save dirty fix; 17 tests; clean uvx/pipx; release v0.3.0; CI green
-in flight:      none
-next:           none — remaining known limitations documented (undo scope, worker cost/paths, single live.json)
+milestone:      v0.3.0 shipped; backlog documented  updated: 2026-12-29  by: agent
+done:           live undo steps; backup snapshots; per-session headless isolation; save dirty fix; 17 tests; clean uvx/pipx; release v0.3.0; CI green; remaining limitations + backlog written
+in flight:      none (code frozen; documentation-only change)
+next:           2026-12-30: work the backlog below — B-1 worker snapshots/read-only paths, B-2 undo coverage/redo, B-3 multiple live Blenders, B-4 python dirty flag, B-5 Blender 4.x compatibility, B-6 worker timeout/crash handling
 blocked by:     none
 ```
 
 ## Summary
 
-MCP server for Blender 5.3 Flatpak: typed tools plus Python fallback, headless
+MCP server for Blender 5.3 (Flatpak or native Linux build): typed tools plus Python fallback, headless
 and live add-on backends, stdio and authenticated Streamable HTTP,
 `uvx`/`pipx`/`.mcpb` packaging, user README, docs, issue templates, and private
 GitHub repository `Lurima12/blender-mcp`.
@@ -107,9 +107,24 @@ None blocking. Future decisions `D1..D4` are tracked in `ARCHITECTURE.md`.
   `discard_unsaved=true`. It pushes one undo step in live mode.
 - Undo steps cover bridge calls; arbitrary Python/external side effects are not
   fully represented. Live `live.json` discovery is single-instance per config
-  dir (headless sessions are isolated).
-- No undo-stack integration for live bridge edits; Python error capture remains a
-  Gelombang 2 item.
+  dir (headless sessions are isolated with `headless-<id>.*`).
+- Worker timeout/crash cleanup paths exist (`finally` unlink + killpg) but are
+  not yet exercised by an automated test.
+
+## Backlog — next session (2026-12-30)
+
+Owner will continue tomorrow to fix the remaining limitations. Do not start
+these without the owner's go-ahead; detailed notes are in
+`docs/DEVELOPMENT.md#remaining-limitations-and-backlog-2026-12-30`.
+
+| ID | Limitation to fix | Approach / files | Done when |
+|---|---|---|---|
+| B-1 | Worker snapshot in read-only/unsaved cases can break relative asset paths; worker uses extra RAM/GPU. | Choose snapshot strategy carefully: inspect `bpy.utils.blend_paths(absolute=True)` / external dependencies and copy or remap relative assets, or allow an explicit snapshot dir; document/offer a synchronous fallback (`execution="main_thread"`) for critical relative assets. Files: `operations.py`, `actions.py`, `worker_main.py`, tests, docs. | Live background render/export from a read-only source folder with a relative texture/library still produces correct output; an explicit fallback exists and is tested. |
+| B-2 | Undo/redo coverage is only tested for object add; other operations and ordering unverified. | Add live integration coverage for undo/redo of object update/delete, material create/assign, scene create, render settings, and Python step; verify one step per call and Ctrl+Z order; fix any operator that needs different context. Files: `actions.py`, tests, docs. | Automated live test exercises each mutating tool with undo (and redo where supported) and the bridge stays alive. |
+| B-3 | Live discovery is one `live.json` per config dir. | Extend live add-on discovery to multiple Blender GUI instances (per-pid/port discovery files or registry with filepath selector) or explicit selection error; keep token in `live.token` with mode 0600. Files: addon `__init__.py`, `bridge.py`, `backends.py`, tests, docs. | Two live Blender GUIs sharing one config dir are both discoverable/selectable, or addressed by an explicit documented selector without racing. |
+| B-4 | `blender_execute_python` conservatively marks the file dirty even for read-only code. | Add an optional explicit parameter (for example `mark_dirty: bool | None` or `read_only: bool = false`) while keeping the safe default; update tool schema/docs/tests. Files: `actions.py`, `server.py`, `docs/TOOLS.md`. | A read-only call can leave the dirty flag unchanged when explicitly declared; default stays conservative; tests cover both. |
+| B-5 | Only Blender 5.3 is verified. | Test dynamic path detection, add-on enable, headless bridge, and live bridge on current Blender 4.2 LTS/4.5 if available; adapt any API differences (e.g. `undo_push`, geometry ops, preview settings). Files: `config.py`, `blender_paths.py`, add-on, tests, docs. | At least one 4.x version passes the headless and live integration suites, or exact incompatibilities are documented. |
+| B-6 | Worker timeout/crash cleanup not covered by tests. | Add a unit/integration test that forces a worker timeout or crash and verifies the child process is stopped and `.mcp-snapshot-*.blend`, job, and result files are removed; verify the live bridge stays alive. Files: `operations.py`, tests. | Timeout/crash test passes with no leftover temp files or worker processes and live bridge still answers state. |
 
 ## Measurements
 

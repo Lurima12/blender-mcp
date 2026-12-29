@@ -289,3 +289,91 @@ tests, ruff, and the check-only gate on pushes and pull requests.
 - Undo steps are per bridge call; arbitrary Python can still leave Blender's
   undo stack in a state that doesn't fully match external side effects (files
   written, exports, etc.). Use `blender_backup_file` or git for critical work.
+
+## Remaining limitations and backlog (2026-12-30)
+
+Work on these continues on 2026-12-30 with the owner. Nothing here is started
+yet; v0.3.0 is the current shipped behavior. Task IDs match `PROGRESS.md`.
+
+### B-1 — Worker snapshots, read-only folders, and resource cost
+
+- **Today:** live render/export snapshots the scene to a hidden `.mcp-snapshot-*.blend`
+  next to the saved file when that folder is writable; otherwise it falls back
+  to `<config>/worker/`. Relative texture/library paths can then resolve
+  differently. Each job also uses a second Blender process (extra RAM/GPU).
+- **Proposed approach:** before snapshotting from a read-only/unsaved location,
+  inspect dependencies (`bpy.utils.blend_paths(absolute=True)` / libraries) and
+  either remap relative paths to absolute in the snapshot (via a temporary
+  library remap without saving the user's file) or copy the needed directory
+  structure beside the snapshot. Additionally consider an explicit synchronous
+  fallback execution mode for cases where a second process is unacceptable, or
+  document the worker cost with measurements.
+- **Test plan:** fixture project with a relative texture in a read-only folder;
+  live background render and export must produce correct output; verify snapshot
+  cleanup and that the original `.blend` and dirty state are unchanged.
+
+### B-2 — Undo/redo coverage beyond object add
+
+- **Today:** the live integration test verifies one step: add `UndoTemp`, call
+  `bpy.ops.ed.undo()`, confirm it is gone and the bridge still works. Other
+  typed mutations (`object.update`, `object.delete`, `material.create`,
+  `material.assign`, `scene.create`, render settings, `python.execute`) call
+  `_push_undo` but are not individually undone/redone in tests.
+- **Proposed approach:** extend the live integration test to perform each
+  mutation, undo it, assert the previous state, redo where Blender supports it,
+  and confirm step ordering/Ctrl+Z semantics. Be careful that undo/redo of scene
+  creation/deletion and material datablocks keeps bridge references valid.
+- **Out of scope:** transactional multi-step undo groups unless the owner asks;
+  external side effects (files, exports) remain outside Blender's undo stack.
+
+### B-3 — Multiple live Blender instances sharing one config directory
+
+- **Today:** headless sessions are isolated via `headless-<id>.*`, but the live
+  add-on writes one `live.json`. Two Blender GUIs using the same config dir would
+  overwrite/race that file.
+- **Proposed approach:** write discovery files keyed by pid/port (plus filepath)
+  or maintain a small registry with explicit instance selection (for example via
+  `BLENDER_MCP_LIVE_PORT`/selector env or project path returned to the caller).
+  Preserve `live.token` mode 0600 and never put the token in discovery files.
+  Update `doctor` and README concurrency notes.
+- **Test plan:** two live Blender GUIs with different profiles/projects sharing
+  one config dir; both instances discoverable or selectable; `auto` never edits
+  the wrong file silently.
+
+### B-4 — `blender_execute_python` conservative dirty flag
+
+- **Today:** any non-empty Python code marks the session dirty even when it only
+  reads `bpy.data`; opening another file afterwards needs save or
+  `discard_unsaved=true`.
+- **Proposed approach:** add an explicit opt-in parameter such as
+  `read_only: bool = false` (or `mark_dirty: bool | None`) to
+  `blender_execute_python`. Safe default stays "mark dirty"; callers that only
+  inspect data can pass the flag. Update schema, docs, unit/integration tests.
+
+### B-5 — Blender 4.x compatibility
+
+- **Today:** verified on Blender 5.3.0 Flatpak and native; dynamic add-on path
+  detection is version-agnostic, but APIs used by actions (`bpy.ops.ed.undo_push`,
+  glTF/OBJ/STL exporter keywords, geometry/render properties) are only tested on
+  5.3.
+- **Proposed approach:** when a Blender 4.2 LTS/4.5 build is available, run the
+  unit/integration suites with isolated profiles; record exact failures and add
+  compatibility shims where small. If not available, keep the requirement at
+  5.3 and document it. Long-term option: package the add-on as a Blender
+  extension instead of a legacy `scripts/addons` package.
+
+### B-6 — Worker timeout/crash cleanup tests
+
+- **Today:** `_run_live_worker` kills the process group on timeout and unlinks
+  snapshot/job/result files in `finally`, but no automated test forces this path.
+- **Proposed approach:** test with a tiny fake worker/job or a deliberately slow
+  render/export to hit timeout, assert the process group is gone, the live
+  bridge still answers `state`, and no `.mcp-snapshot-*.blend`, `job-*.json`, or
+  `result-*.json` files remain. Also cover a worker that exits non-zero without
+  writing a result.
+
+### Not planned as part of this backlog
+
+- Bundling Blender binaries or weakening the live add-on token model.
+- Moving `bpy` work into Python threads (unsafe; worker processes remain the
+  isolation mechanism).
