@@ -216,8 +216,8 @@ def test_http_streamable_server_auth_and_mcp_client(tmp_path):
             async with Client(f"http://127.0.0.1:{port}/mcp", auth=BearerAuth(token)) as mcp_client:
                 tools = await mcp_client.list_tools()
                 names = {tool.name for tool in tools.tools}
-                assert len(names) == 17
-                assert {"blender_get_state", "blender_render_image", "blender_execute_python"} <= names
+                assert len(names) == 18
+                assert {"blender_backup_file", "blender_get_state", "blender_render_image", "blender_execute_python"} <= names
                 result = await mcp_client.call_tool("blender_open_file", {"path": "/var/tmp/definitely-missing-blender-mcp.blend"})
                 assert result.is_error is True
                 assert "file_not_found" in result.content[0].text or "invalid_path" in result.content[0].text

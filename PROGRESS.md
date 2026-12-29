@@ -2,10 +2,10 @@
 
 ```
 STATE
-milestone:      v0.2.0 shipped (Gelombang 1 + CR-1)  updated: 2026-12-29  by: agent
-done:           native runtime; dynamic add-on path; background live worker; native Blender 5.3 live+headless verified; 16 tests; clean uvx/pipx; release v0.2.0; CI green
-in flight:      none
-next:           Gelombang 2 (undo + backup, error capture, optional refinements) when approved
+milestone:      v0.3.0 Gelombang 2–3 + CR-2  updated: 2026-12-29  by: agent
+done:           live undo steps verified; backup snapshot tool; per-session headless isolation; save-dirty fix; 17 tests pass; docs updated
+in flight:      final build, checkpoint-v0.3.0 push, release v0.3.0, CI
+next:           build dist, verify clean install + bundles, publish v0.3.0, check CI
 blocked by:     none
 ```
 
@@ -77,6 +77,9 @@ GitHub repository `Lurima12/blender-mcp`.
 | 2026-12-29 | Clean install 0.2.0 | `scripts/clean-install-check.sh` at `19f2aae` | clean uvx cache + pipx venv print `blender-mcp 0.2.0` |
 | 2026-12-29 | Release v0.2.0 | `gh release create v0.2.0 dist/*` | `blender-mcp.mcpb`, `blender_mcp-0.2.0-py3-none-any.whl`, sdist at https://github.com/Lurima12/blender-mcp/releases/tag/v0.2.0 |
 | 2026-12-29 | GitHub Actions CI 0.2.0 | run 52538074121 on code commit `19f2aae` | success (ruff, checkpoint gate, 13 unit tests on Python 3.12) |
+| 2026-12-29 | Live undo + backup (CR-2) | live integration test | `UndoTemp` reverted by `bpy.ops.ed.undo()` (FINISHED), bridge stayed live; backup `.blend` saved under `backups/files` from unsaved live session; headless backup also created |
+| 2026-12-29 | Headless isolation (CR-2) | integration test `test_two_headless_sessions_share_one_config_dir` | two `headless-<id>.ready` files, independent scenes A/B, closing first left second alive and its ready file intact |
+| 2026-12-29 | Full suite 0.3.0 | `.venv/bin/python -m pytest tests/unit tests/integration -q` | 17 passed in 62.13 s; ruff clean |
 
 ## Assumptions
 
@@ -91,14 +94,17 @@ GitHub repository `Lurima12/blender-mcp`.
 
 None blocking. Future decisions `D1..D4` are tracked in `ARCHITECTURE.md`.
 
-## Known issues (0.2.0)
+## Known issues (0.3.0)
 
 - Live background render/export uses a second Blender process (extra RAM/GPU);
   read-only source folders place the snapshot in the server config folder,
   where relative asset paths may resolve differently.
 - `blender_execute_python` marks the file dirty conservatively even for
   read-only code, so opening another file afterwards needs save or
-  `discard_unsaved=true`.
+  `discard_unsaved=true`. It pushes one undo step in live mode.
+- Undo steps cover bridge calls; arbitrary Python/external side effects are not
+  fully represented. Live `live.json` discovery is single-instance per config
+  dir (headless sessions are isolated).
 - No undo-stack integration for live bridge edits; Python error capture remains a
   Gelombang 2 item.
 

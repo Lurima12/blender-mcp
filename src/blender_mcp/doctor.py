@@ -171,14 +171,18 @@ def run_doctor(config: Config) -> dict[str, Any]:
         addon_detail = f"installed at {addon_dir}; enabled state could not be read"
     checks.append({"name": "addon", "status": addon_status, "detail": addon_detail})
 
-    ready = read_json(config.headless_ready_path)
-    headless_info: dict[str, Any] | None = None
-    if ready and ready.get("service") == "blender-mcp":
-        headless_info = {
-            "port": ready.get("port"),
-            "filepath": ready.get("filepath") or None,
-            "note": "A ready file exists; it may belong to another MCP server process or be stale.",
-        }
+    headless_files: list[dict[str, Any]] = []
+    for ready_path in sorted(config.config_dir.glob("headless*.ready")):
+        ready = read_json(ready_path)
+        if ready and ready.get("service") == "blender-mcp":
+            headless_files.append(
+                {
+                    "file": ready_path.name,
+                    "port": ready.get("port"),
+                    "filepath": ready.get("filepath") or None,
+                    "note": "A ready file exists; it may belong to another MCP server process or be stale.",
+                }
+            )
 
     return {
         "ok": not any(check["status"] == "fail" for check in checks),
@@ -208,7 +212,7 @@ def run_doctor(config: Config) -> dict[str, Any]:
             "token_present": live_token_present,
             "token_secure": live_token_secure,
         },
-        "headless": {"ready_file": headless_info},
+        "headless": {"ready_files": headless_files},
         "http": {
             "token_file": str(config.http_token_path),
             "token_present": http_token_present,

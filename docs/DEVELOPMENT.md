@@ -149,6 +149,29 @@ Headless mode still renders/exports synchronously inside the managed process.
   a 0.5 s ping and `auto` falls back to headless. Explicit live returns
   `live_bridge_unavailable` with setup instructions.
 
+## Undo, backups, and headless session isolation
+
+- **Undo (live only):** `BlenderActions._push_undo(label)` calls
+  `bpy.ops.ed.undo_push(message="MCP: ...")` after scene create, object add/update/delete,
+  material create/assign, render settings, and non-empty Python execution. Each call
+  is one undo step. Headless and worker modes skip it. The live integration test adds
+  `UndoTemp`, calls `bpy.ops.ed.undo()` from `blender_execute_python`, and confirms the
+  object is gone; the bridge remains alive afterwards. Note: `bpy.data.is_dirty`
+  can lag one tick after `save_as_mainfile` in a timer callback, so `file.save`
+  explicitly reports `dirty: false`.
+- **Backups:** `blender_backup_file(label?)` resolves the active backend and sends
+  `file.snapshot` with a destination under `<config>/backups/files/`. `file.snapshot`
+  uses `save_as_mainfile(copy=True)` so the current session (even unsaved) is captured
+  without changing the open file or clearing the dirty flag. Files are mode `0600`
+  and use a UTC timestamp plus sanitized label; collisions get a numeric suffix.
+- **Headless session isolation:** each `HeadlessSession` gets a random id and uses
+  `headless-<id>.token` (0600), `headless-<id>.port`, and `headless-<id>.ready`; the
+  id is passed to Blender as `BLENDER_MCP_HEADLESS_ID` (via `flatpak run --env=` in
+  Flatpak mode). `headless_main.py` uses those names (legacy fixed names supported
+  when no id is set). Two MCP servers can share one config dir; closing one session
+  removes only its files. The live add-on still uses a single `live.json` per config
+  directory.
+
 ## Files and environment
 
 | Path | Purpose | Mode |
@@ -259,8 +282,10 @@ tests, ruff, and the check-only gate on pushes and pull requests.
   files are removed.
 - `blender_execute_python` marks the file dirty conservatively even if the code
   only read data, so opening another file afterwards needs a save or
-  `discard_unsaved=true`.
-- One managed headless session per MCP server process; fixed runtime file names
-  mean two server processes sharing a config directory can race for the
-  headless slot. Use separate `BLENDER_MCP_CONFIG_DIR` values for concurrency.
-- Live bridge edits via Python may not be recorded in Blender's Undo/Redo stack.
+  `discard_unsaved=true`. It also pushes one undo step in live mode.
+- Headless sessions are isolated per server process via session ids; live
+  discovery still uses one `live.json` per config dir (run one live Blender per
+  config dir).
+- Undo steps are per bridge call; arbitrary Python can still leave Blender's
+  undo stack in a state that doesn't fully match external side effects (files
+  written, exports, etc.). Use `blender_backup_file` or git for critical work.

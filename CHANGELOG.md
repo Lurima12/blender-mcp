@@ -6,6 +6,42 @@ SemVer and documentation/checkpoint entries use ISO dates.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-29
+
+### Added (Gelombang 2–3, CR-2)
+- **Live undo steps:** `_push_undo(label)` calls `bpy.ops.ed.undo_push("MCP: ...")`
+  after live scene create, object add/update/delete, material create/assign,
+  render settings, and non-empty Python execution. Live integration test adds
+  `UndoTemp`, triggers `bpy.ops.ed.undo()` via `blender_execute_python`, confirms
+  the object is reverted, and continues with the bridge alive. Headless/worker
+  modes do not push undo steps.
+- **Backup snapshots:** new tool `blender_backup_file(label?)` uses the existing
+  `file.snapshot` (`save_as_mainfile(copy=True)`) to save the current in-memory
+  session, including unsaved edits, to `<config>/backups/files/<stem>-<UTC>[-label].blend`
+  mode `0600` without changing the open file or dirty state. Verified for live
+  unsaved sessions and headless sessions in the integration suite.
+- **Headless session isolation:** each managed headless process gets a random id
+  and uses `headless-<id>.token` / `.port` / `.ready`, passed via
+  `BLENDER_MCP_HEADLESS_ID`; `headless_main.py` supports session and legacy fixed
+  names. Integration test runs two `BackendManager`s on one config dir with
+  independent scenes and confirms closing one leaves the other running. Doctor
+  scans `headless*.ready`.
+- **Save dirty fix:** `file.save` now reports `dirty: false` explicitly; Blender's
+  `bpy.data.is_dirty` can lag a tick after `save_as_mainfile` inside a timer
+  callback while the state reads clean on the next tick.
+- Tests: 13 unit + 4 integration (17 total), all passing. Live integration test
+  now covers undo, backups, background worker responsiveness, live re-open, and
+  fallback.
+
+### Known limitations (0.3.0)
+- Undo is per bridge call; arbitrary Python or external side effects (files,
+  exports) are not fully represented in Blender's undo stack. Use backups/git for
+  critical work.
+- Live discovery (`live.json`) is single-instance per config dir even though
+  headless sessions are isolated.
+- Background render/export workers still use a second Blender process (extra
+  RAM/GPU); read-only source folders move the snapshot into the config dir.
+
 ## [0.2.0] - 2026-12-29
 
 ### Added

@@ -287,6 +287,33 @@ def test_headless_full_workflow(manager, home_tmp):
 
 
 @requires_app
+def test_two_headless_sessions_share_one_config_dir(home_tmp):
+    from blender_mcp.config import Config
+
+    shared = Config(backend="headless", config_dir=home_tmp / "shared-config", timeout=30)
+    first = BackendManager(shared)
+    second = BackendManager(shared)
+    try:
+        assert operations.get_state(first, "headless")["backend"] == "headless"
+        assert operations.get_state(second, "headless")["backend"] == "headless"
+        ready_files = sorted(p.name for p in (home_tmp / "shared-config").glob("headless-*.ready"))
+        assert len(ready_files) == 2 and all(name != "headless.ready" for name in ready_files)
+        operations.create_scene(first, "SceneA", "headless")
+        operations.create_scene(second, "SceneB", "headless")
+        assert operations.get_state(first, "headless")["scene"] == "SceneA"
+        assert operations.get_state(second, "headless")["scene"] == "SceneB"
+        first.close()
+        # Closing one session must not remove the other session's files or stop its backend.
+        still = operations.get_state(second, "headless")
+        assert still["scene"] == "SceneB"
+        remaining = sorted(p.name for p in (home_tmp / "shared-config").glob("headless-*.ready"))
+        assert len(remaining) == 1
+    finally:
+        first.close()
+        second.close()
+
+
+@requires_app
 @pytest.mark.skipif(not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")), reason="no graphical display")
 def test_live_gui_and_auto_fallback(home_tmp):
     cfg = Config(
@@ -337,6 +364,19 @@ def test_live_gui_and_auto_fallback(home_tmp):
 
         scene = operations.create_scene(mgr, "LiveScene", "auto")
         assert scene["active"] == "LiveScene"
+
+        # Live undo: each typed mutation pushes an undo step; Ctrl+Z (bpy.ops.ed.undo) must revert it.
+        operations.add_object(mgr, {"object_type": "MESH", "primitive": "cube", "name": "UndoTemp"}, "auto")
+        undo_result = operations.execute_python(
+            mgr,
+            'r = bpy.ops.ed.undo()\nresult = {"objects": sorted(o.name for o in C.scene.objects), "undo": sorted(r)}',
+            30,
+            "auto",
+        )
+        assert undo_result["backend"] == "live" and undo_result["result"]["undo"] == ["FINISHED"]
+        assert "UndoTemp" not in undo_result["result"]["objects"]
+        assert {o["name"] for o in operations.list_objects(mgr, None, "auto")["objects"]} == set()
+
         box = operations.add_object(mgr, {"object_type": "MESH", "primitive": "cube", "name": "LiveBox", "location": [0, 0, 1]}, "auto")
         assert box["type"] == "MESH" and box["backend"] == "live"
         operations.add_object(
@@ -350,6 +390,13 @@ def test_live_gui_and_auto_fallback(home_tmp):
         operations.assign_material(mgr, "LiveBox", "LiveMat", "auto")
         updated = operations.update_object(mgr, {"name": "LiveBox", "location": [0, 0, 2], "scale": [1.25, 1.25, 1.25]}, "auto")
         assert updated["backend"] == "live" and updated["dimensions"] == [2.5, 2.5, 2.5]
+
+        # Backup snapshots the in-memory (unsaved) live session into the backups folder.
+        backup = operations.backup_file(mgr, "live-unsaved", "auto")
+        backup_path = Path(backup["path"])
+        assert backup["backend"] == "live" and backup_path.exists() and backup_path.stat().st_size > 1000
+        assert backup_path == (cfg.config_dir / "backups" / "files").resolve() / backup_path.name
+        assert backup_path.name.endswith("-live-unsaved.blend")
         executed = operations.execute_python(
             mgr,
             'result = {"scene": C.scene.name, "mode": "gui", "vec": Vector((4, 5, 6)), '
@@ -450,5 +497,8 @@ def test_live_gui_and_auto_fallback(home_tmp):
         box = operations.get_object(mgr, "LiveBox", "headless")
         assert box["materials"] == ["LiveMat"] and box["dimensions"] == [2.5, 2.5, 2.5]
         assert {o["name"] for o in operations.list_objects(mgr, None, "headless")["objects"]} == {"LiveBox", "LiveCam", "LiveLight"}
+        headless_backup = operations.backup_file(mgr, "headless", "headless")
+        assert headless_backup["backend"] == "headless" and Path(headless_backup["path"]).exists()
+        assert headless_backup["size_bytes"] > 1000
     finally:
         mgr.close()

@@ -8,6 +8,7 @@ import socket
 import subprocess
 import threading
 import time
+import uuid
 from dataclasses import dataclass
 from importlib import resources
 from pathlib import Path
@@ -75,6 +76,11 @@ class HeadlessSession:
         self.proc: subprocess.Popen[bytes] | None = None
         self._log = None
         self.start_seconds: float | None = None
+        # Per-session file names let multiple MCP servers share one config dir without racing.
+        self.session_id = uuid.uuid4().hex[:10]
+        self.token_path = config.config_dir / f"headless-{self.session_id}.token"
+        self.port_path = config.config_dir / f"headless-{self.session_id}.port"
+        self.ready_path = config.config_dir / f"headless-{self.session_id}.ready"
 
     @property
     def alive(self) -> bool:
@@ -88,7 +94,7 @@ class HeadlessSession:
         return truncate_output(data, limit)
 
     def _remove_runtime_files(self) -> None:
-        for path in (self.config.headless_ready_path, self.config.headless_token_path, self.config.headless_port_path):
+        for path in (self.ready_path, self.token_path, self.port_path):
             try:
                 path.unlink()
             except OSError:
@@ -99,11 +105,11 @@ class HeadlessSession:
         ensure_dir(cfg.config_dir, 0o700)
         stage_runtime(cfg)
         token = generate_token()
-        atomic_write_text(cfg.headless_token_path, token + "\n", mode=0o600)
+        atomic_write_text(self.token_path, token + "\n", mode=0o600)
         self.port = free_port()
-        atomic_write_text(cfg.headless_port_path, f"{self.port}\n", mode=0o644)
+        atomic_write_text(self.port_path, f"{self.port}\n", mode=0o644)
         try:
-            cfg.headless_ready_path.unlink()
+            self.ready_path.unlink()
         except FileNotFoundError:
             pass
         self._log = open(cfg.headless_log_path, "wb")
@@ -115,7 +121,8 @@ class HeadlessSession:
         if self.blend_file is not None:
             args.append(str(self.blend_file))
         args += ["--python-exit-code", "1", "--python", str(cfg.runtime_dir / "headless_main.py")]
-        cmd, env = cfg.build_command(args, extra_env=cfg.bridge_extra_env())
+        extra_env = {**cfg.bridge_extra_env(), "BLENDER_MCP_HEADLESS_ID": self.session_id}
+        cmd, env = cfg.build_command(args, extra_env=extra_env)
         started = time.monotonic()
         try:
             self.proc = subprocess.Popen(
@@ -144,8 +151,8 @@ class HeadlessSession:
                         f"Headless Blender exited during startup (exit code {self.proc.returncode})",
                         details={"output": self._log_tail()},
                     )
-                if cfg.headless_ready_path.exists():
-                    data = read_json(cfg.headless_ready_path)
+                if self.ready_path.exists():
+                    data = read_json(self.ready_path)
                     if data and data.get("service") == SERVICE_NAME and data.get("mode") == "headless":
                         ready = data
                         break

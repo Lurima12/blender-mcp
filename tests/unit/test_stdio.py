@@ -23,8 +23,8 @@ def test_stdio_lists_tools_and_validates_inputs_without_launching_blender(tmp_pa
         async with Client(params) as client:
             tools = await client.list_tools()
             names = [tool.name for tool in tools.tools]
-            assert len(names) == 17
-            assert names[0] == "blender_get_state" and "blender_execute_python" in names
+            assert len(names) == 18
+            assert names[0] == "blender_backup_file" and "blender_get_state" in names and "blender_execute_python" in names
             for tool in tools.tools:
                 assert "backend" in tool.input_schema["properties"]
             state_tool = next(tool for tool in tools.tools if tool.name == "blender_get_state")

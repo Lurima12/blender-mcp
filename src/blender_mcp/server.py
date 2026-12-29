@@ -48,6 +48,14 @@ def create_server(config: Config | None = None, manager: BackendManager | None =
 
     # --- session and files -------------------------------------------------------------
     @server.tool()
+    def blender_backup_file(label: str | None = None, backend: BackendMode = "auto") -> dict[str, Any]:
+        """Snapshot the current Blender session (including unsaved edits) into a .blend backup.
+
+        Backups are stored under the server config `backups/files` folder and can be opened later.
+        """
+        return _call(operations.backup_file, mgr, label, backend)
+
+    @server.tool()
     def blender_get_state(backend: BackendMode = "auto") -> dict[str, Any]:
         """Show resolved backend, Blender version, open file path, active scene, object count, dirty flag, and live/headless status."""
         return _call(operations.get_state, mgr, backend)

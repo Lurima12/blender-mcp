@@ -14,6 +14,13 @@ true`) whose text contains:
 {"ok": false, "error": {"code": "object_not_found", "message": "Object not found in active scene: Cube", "hint": "..."}}
 ```
 
+**Live undo:** each mutating call (`blender_create_scene`, object add/update/delete,
+material create/assign, render settings, Python execution) calls
+`bpy.ops.ed.undo_push("MCP: ...")` in live mode, so Blender's Ctrl+Z reverts the
+call as one step. Headless/worker modes do not push undo steps. In the live
+integration test, adding an object then calling `bpy.ops.ed.undo()` via Python
+reverted that add step.
+
 Object names are unique identifiers within the active scene (creating an object
 with an existing name fails with `object_exists`). Colors are 0–1 RGB or RGBA
 arrays. Output paths may be absolute or `~`-relative; relative render/export/save
@@ -28,6 +35,7 @@ can only see paths under your home directory (`path_not_visible_to_flatpak`).
 | `blender_get_state` | — | `backend`, `mode`, `blender_version`, `filepath`, `scene`, `object_count`, `dirty`, `managed_headless`, `live_available`, and `headless_start_seconds` when relevant. Starts a headless factory-startup session if no live bridge exists. |
 | `blender_open_file` | `path` (`.blend`), `discard_unsaved=false` | Live: checks the add-on's dirty state, refuses with `unsaved_changes` unless allowed, then runs `wm.open_mainfile` (the bridge timer is persistent across file loads). Headless: checks dirty state, stops the old process and starts a new one on the file. Returns the new state with `opened: true`. Errors: `file_not_found`, `unsaved_changes`, `file_open_failed`. |
 | `blender_save_file` | `path?` | Saves the current file, or saves to `path` (`.blend` appended when no suffix). Returns `filepath`, `dirty` (`false`), `size_bytes`. Errors: `save_path_required` when no path and the file is unsaved, `file_save_failed`. |
+| `blender_backup_file` | `label?` | Snapshots the current in-memory session (including unsaved edits) to `<config>/backups/files/<stem>-<UTC timestamp>[-label].blend` via `file.snapshot` (`save_as_mainfile(copy=True)`); does not change the open file or its dirty state. Returns `path`, `size_bytes`, `source_file`, `scene`, `label`, `backend`. Errors: `backup_failed`, `snapshot_failed`. |
 
 ## Scenes
 
@@ -86,7 +94,7 @@ Workbench for quick previews and EEVEE when its shader cache is warm.
 | `invalid_backend`, `invalid_params`, `invalid_config`, `invalid_path`, `invalid_format` | Caller/configuration mistakes. |
 | `file_not_found`, `unsaved_changes`, `file_open_failed`, `file_save_failed`, `save_path_required` | File open/save problems. |
 | `relative_path_requires_saved_file`, `path_not_visible_to_flatpak` | Output path rules for unsaved files / Flatpak-visible paths (native mode is unrestricted). |
-| `snapshot_failed` | The live snapshot for the background render/export worker could not be written. |
+| `snapshot_failed`, `backup_failed` | The snapshot for the background worker/backup could not be written. |
 | `live_bridge_unavailable`, `headless_start_failed`, `headless_not_running`, `app_launch_failed`, `app_not_found` | Bridge/app launch problems; check `details.output` or `~/.config/blender-mcp/headless.log`. |
 | `bridge_timeout`, `bridge_unreachable`, `bridge_protocol_error` | Transport problems between MCP server and Blender. |
 | `scene_exists`, `scene_not_found`, `scene_switch_failed` | Scene operations. |

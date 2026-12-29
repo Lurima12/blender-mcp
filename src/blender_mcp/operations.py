@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import datetime as dt
 import json
 import os
+import re
 import signal
 import struct
 import subprocess
@@ -196,6 +198,49 @@ def assign_material(manager: BackendManager, object_name: str, material_name: st
 
 
 # --- render, export, python ------------------------------------------------------------
+
+
+def _safe_backup_label(label: str | None) -> str:
+    cleaned = re.sub(r"[^A-Za-z0-9._-]+", "-", (label or "").strip()).strip("-._")
+    return cleaned[:48]
+
+
+def backup_file(manager: BackendManager, label: str | None, backend: str) -> dict[str, Any]:
+    """Snapshot the current in-memory Blender session (including unsaved edits) into the backups folder."""
+    resolved = manager.resolve(backend)
+    state = resolved.request("state")
+    current = state.get("filepath") or ""
+    stem = Path(current).stem if current else "unsaved"
+    safe_label = _safe_backup_label(label)
+    stamp = dt.datetime.now(dt.UTC).strftime("%Y%m%dT%H%M%SZ")
+    backup_dir = manager.config.backups_dir / "files"
+    backup_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        os.chmod(backup_dir, 0o700)
+    except OSError:
+        pass
+    base = f"{stem}-{stamp}" + (f"-{safe_label}" if safe_label else "")
+    target = backup_dir / f"{base}.blend"
+    counter = 1
+    while target.exists():
+        counter += 1
+        target = backup_dir / f"{base}-{counter}.blend"
+    snapshot = resolved.request("file.snapshot", {"path": str(target)})
+    if not target.exists() or target.stat().st_size == 0:
+        raise BlenderMcpError("backup_failed", f"Blender did not write the backup snapshot {target}.")
+    try:
+        os.chmod(target, 0o600)
+    except OSError:
+        pass
+    return {
+        "path": str(target),
+        "size_bytes": target.stat().st_size,
+        "source_file": current or None,
+        "scene": state.get("scene"),
+        "label": safe_label or None,
+        "snapshot_selected_objects": snapshot.get("selected_objects", []),
+        "backend": resolved.mode,
+    }
 
 
 def _run_live_worker(

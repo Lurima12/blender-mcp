@@ -36,9 +36,11 @@ def main() -> int:
     config_dir = os.environ.get("BLENDER_MCP_CONFIG_DIR", "").strip()
     if not config_dir:
         config_dir = os.path.join(os.path.expanduser("~"), ".config", "blender-mcp")
-    token_path = os.path.join(config_dir, "headless.token")
-    port_path = os.path.join(config_dir, "headless.port")
-    ready_path = os.path.join(config_dir, "headless.ready")
+    session_id = os.environ.get("BLENDER_MCP_HEADLESS_ID", "").strip()
+    prefix = "headless" if not session_id else f"headless-{session_id}"
+    token_path = os.path.join(config_dir, f"{prefix}.token")
+    port_path = os.path.join(config_dir, f"{prefix}.port")
+    ready_path = os.path.join(config_dir, f"{prefix}.ready")
     try:
         with open(token_path, encoding="utf-8") as handle:
             token = handle.read().strip()

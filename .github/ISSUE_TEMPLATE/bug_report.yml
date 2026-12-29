@@ -36,7 +36,7 @@ body:
     attributes:
       label: blender-mcp version
       description: Output of `blender-mcp --version`.
-      placeholder: blender-mcp 0.2.0
+      placeholder: blender-mcp 0.3.0
     validations:
       required: true
   - type: input

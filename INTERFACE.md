@@ -10,6 +10,9 @@ as v0.2.0. Facts marked **verified** were observed on the owner's machine.
   well as Flatpak; prioritize live mode; close Gelombang 1 limitations (Blender
   dynamic add-on path, background worker for live render/export). Approved with
   "Lanjutkan progress terinterupsi".
+- **CR-2 (owner, 2026-12-29, "Lanjut sampai beres"):** close Gelombang 2–3: live
+  undo steps for typed edits/Python, backup snapshot tool, and per-session
+  headless file isolation. Released as v0.3.0.
 
 ## Audience and goal
 
@@ -65,6 +68,7 @@ and omitted from the rows below.
 | `blender_get_state` | — | Resolved mode, Blender version, open file path, active scene, object count, dirty flag, live/headless status. |
 | `blender_open_file` | `path`, `discard_unsaved=False` | Opens a `.blend` (live via `wm.open_mainfile`; headless restarts on the file). Refuses to discard unsaved changes unless allowed. |
 | `blender_save_file` | `path?` | Saves the current file, or saves a copy to/at `path`. |
+| `blender_backup_file` | `label?` | Snapshots the current in-memory session (including unsaved edits) to `<config>/backups/files/<stem>-<UTC timestamp>[-label].blend` using `save_as_mainfile(copy=True)`, without changing the open file or dirty state. Returns path, size, source file, scene, label. |
 | `blender_list_scenes` | — | Scene names and active scene. |
 | `blender_create_scene` | `name` | Creates and activates a new scene. |
 | `blender_set_scene` | `name` | Makes an existing scene active. |
@@ -128,4 +132,6 @@ R1 not applicable (Godot repo); R2 typed Blender tools; R3 modes; R4 MCP
 transports; R5 security; R6 packaging; R7 README/docs split; R8 GitHub hygiene;
 R9 documentation updates and checkpoint commits/tags; R10 Flatpak or native
 runtime auto-detection + dynamic add-on path (CR-1); R11 live render/export run
-in a background worker without blocking the GUI/bridge (CR-1).
+in a background worker without blocking the GUI/bridge (CR-1); R12 live undo
+steps for typed edits/Python, backup snapshot tool, and per-session headless
+file isolation (CR-2).

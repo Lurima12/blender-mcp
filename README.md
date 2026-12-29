@@ -21,6 +21,9 @@ MCP-capable client: Claude, ChatGPT, Cursor, Grok, and others.
     is running.
   - In the default `auto` mode, the server **always uses the live Blender
     first** and only falls back to headless when no live add-on bridge answers.
+- **Undo steps + backup snapshots:** live typed edits push Blender undo steps
+  (Ctrl+Z reverts them), and `blender_backup_file` saves a `.blend` snapshot of
+  the current session (including unsaved edits) under the config backups folder.
 - **stdio** for local clients and **Streamable HTTP with required bearer
   authentication** for remote-capable clients.
 
@@ -218,11 +221,13 @@ blender-mcp serve --transport http --host 127.0.0.1 --port 8766
   create, modify, and delete scenes, objects, materials, and data blocks; run
   arbitrary Python with Blender's privileges; overwrite render and export
   outputs; and save over `.blend` files.
-- **Back up your projects first.** Save a copy or use version control before
-  letting an assistant make large changes. Try a throwaway `.blend` first.
-- **Changes may not be in Blender's undo history.** Live bridge edits use
-  Blender's Python API and can bypass Undo/Redo. Save a copy before
-  experimenting, or use `File > Revert` / git to go back.
+- **Back up your projects first.** Live typed edits push undo steps (one per
+  tool call; Ctrl+Z reverts them), and `blender_execute_python` pushes one undo
+  step after running. Undo in Blender is still not a substitute for version
+  control: use `blender_backup_file` (saves a `.blend` snapshot under
+  `~/.config/blender-mcp/backups/files/`) or save a copy before large changes.
+  Background worker render/export results do not add undo steps for the output
+  files themselves.
 - **Unsaved changes are protected, not automatically saved.** Opening another
   file (or switching the headless process) is refused while the bridge knows
   about unsaved edits, unless you ask it to discard them with
@@ -241,6 +246,10 @@ blender-mcp serve --transport http --host 127.0.0.1 --port 8766
 - **Tokens are passwords.** Bridge traffic stays on `127.0.0.1`,
   `~/.config/blender-mcp/live.token` is mode `600`, and HTTP always requires a
   bearer token. Never commit or paste tokens, and use TLS for remote access.
+- **Concurrent MCP servers:** headless sessions use per-session
+  `headless-<id>.token/port/ready` files, so multiple server processes can share
+  one config folder. The live add-on uses one `live.json` per config folder, so
+  run one live Blender bridge per config dir.
 - **File location:** Flatpak Blender can read and write files under your home
   directory, but not host `/tmp`; keep `.blend` files and outputs under your
   home folder in Flatpak mode. Native Blender has no such restriction.

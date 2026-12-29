@@ -254,6 +254,15 @@ class BlenderActions:
     def _mark_dirty(self) -> None:
         self._dirty = True
 
+    def _push_undo(self, label: str) -> None:
+        """Record one undo step in the live GUI so bridge edits can be reverted with Ctrl+Z."""
+        if self.mode != "live":
+            return
+        try:
+            bpy.ops.ed.undo_push(message=f"MCP: {label}")
+        except Exception:
+            pass
+
     def dispatch(self, action: str, params: dict) -> dict:
         handlers = {
             "ping": self._ping,
@@ -333,6 +342,7 @@ class BlenderActions:
             if render_settings:
                 self._apply_render_settings(scene, render_settings)
                 self._mark_dirty()
+                self._push_undo("render settings")
         was_dirty = self._is_dirty()
         try:
             result = bpy.ops.wm.save_as_mainfile(filepath=path, copy=True)
@@ -366,7 +376,9 @@ class BlenderActions:
         self._dirty = False
         return {
             "filepath": bpy.data.filepath or path,
-            "dirty": self._is_dirty(),
+            # bpy.data.is_dirty can update a tick after save_as_mainfile inside a timer callback;
+            # a completed save is clean by definition.
+            "dirty": False,
             "size_bytes": os.path.getsize(path) if os.path.isfile(path) else None,
         }
 
@@ -387,6 +399,7 @@ class BlenderActions:
         scene = bpy.data.scenes.new(name)
         _set_active_scene(scene)
         self._mark_dirty()
+        self._push_undo("create scene")
         return {"name": scene.name, "active": _scene().name, "object_count": len(scene.objects)}
 
     def _scene_set(self, params: dict) -> dict:
@@ -543,6 +556,7 @@ class BlenderActions:
             else:
                 obj.data.materials[0] = material
         self._mark_dirty()
+        self._push_undo("add object")
         return self._object_get({"name": obj.name})
 
     def _object_update(self, params: dict) -> dict:
@@ -597,6 +611,7 @@ class BlenderActions:
         if light_color is not None:
             obj.data.color = light_color
         self._mark_dirty()
+        self._push_undo("update object")
         return self._object_get({"name": obj.name})
 
     def _object_delete(self, params: dict) -> dict:
@@ -612,6 +627,7 @@ class BlenderActions:
             except Exception:
                 data_removed = False
         self._mark_dirty()
+        self._push_undo("delete object")
         return {"deleted": name, "data_removed": data_removed}
 
     # --- materials -----------------------------------------------------------
@@ -668,6 +684,7 @@ class BlenderActions:
             except Exception:
                 pass
         self._mark_dirty()
+        self._push_undo("create material")
         return _material_summary(material)
 
     def _material_assign(self, params: dict) -> dict:
@@ -683,6 +700,7 @@ class BlenderActions:
         else:
             obj.data.materials[0] = material
         self._mark_dirty()
+        self._push_undo("assign material")
         return {"object": obj.name, "material": material.name, "slot": 0}
 
     # --- render and export ---------------------------------------------------
@@ -753,6 +771,7 @@ class BlenderActions:
         if "FINISHED" not in result or not os.path.isfile(output) or os.path.getsize(output) == 0:
             raise ActionError("render_failed", f"Blender render did not produce {output}")
         self._mark_dirty()
+        self._push_undo("render settings")
         percentage = float(scene.render.resolution_percentage) / 100.0
         return {
             "output_path": output,
@@ -852,6 +871,7 @@ class BlenderActions:
         if code.strip():
             # Arbitrary Python may have changed data; be conservative so unsaved changes are guarded.
             self._mark_dirty()
+            self._push_undo("python")
         return {
             "result": _jsonable(value),
             "stdout": stdout.getvalue(),
