@@ -1,0 +1,113 @@
+# INTERFACE.md — what blender-mcp delivers
+
+Status: approved brief, 2026-12-29. Facts marked **verified** were observed on
+the owner's machine; everything else needs a check when implemented.
+
+## Audience and goal
+
+End users of Blender who want an AI assistant to inspect and edit scenes,
+create objects and materials, render images, export models, and run Python
+through standard MCP. Clients include Claude, ChatGPT, Cursor, Grok, and any
+other MCP-capable host.
+
+## Verified environment
+
+- Blender 5.3.0 (build 2026-11-10), Flatpak app `org.blender.Blender`,
+  installation `system` (**verified**).
+- The Flatpak has host filesystem access, so projects and bridge files under
+  `$HOME` are visible; host `/tmp` is not (**verified** by permissions and
+  equal sandbox behavior in the sibling Godot Flatpak; recheck in M3).
+- Bundled Python is 3.13.13 (**verified**). User add-ons path:
+  `~/.var/app/org.blender.Blender/config/blender/5.3/scripts/addons`
+  (**verified** via `bpy.utils.user_resource('SCRIPTS')`).
+- Background (headless) Python execution works. `BLENDER_EEVEE` is the default
+  engine; `CYCLES` is assignable and its add-on is enabled. Operators
+  `export_scene.gltf`, `export_scene.fbx`, `wm.obj_export`, `wm.stl_export`
+  exist (**verified**; arguments still to verify in M3).
+- Python 3.14.4, `uv` 0.14.0, MCP Python SDK 2.4.1 (requires Python >= 3.11)
+  (**verified** 2026-12-29).
+
+## Modes
+
+| Mode | How it runs | Use for |
+|---|---|---|
+| `headless` | Server launches a managed `blender -b --python <bridge>` process. State is in memory; `.blend` files persist. | Automation without a GUI. |
+| `live` | Add-on in the running Blender GUI serves the bridge through a main-thread timer. | Editing the file the user has open. |
+| `auto` | Default. Uses `live` when the live bridge answers a ping; otherwise starts or reuses the headless session. | Everyday use. |
+
+Every tool takes `backend: "auto" | "live" | "headless" = "auto"`. Explicit
+`live` fails with instructions when no add-on bridge answers. `auto` follows
+the live bridge whenever it is reachable; the tools act on the file open in
+that Blender session.
+
+## Tools
+
+All tools return a JSON object on success. Failures are MCP tool errors with a
+stable `code` and a human-readable message. `backend` is accepted by every tool
+and omitted from the rows below.
+
+| Tool | Typed inputs (besides `backend`) | Result |
+|---|---|---|
+| `blender_get_state` | — | Resolved mode, Blender version, open file path, active scene, object count, dirty flag, live/headless status. |
+| `blender_open_file` | `path`, `discard_unsaved=False` | Opens a `.blend` (live via `wm.open_mainfile`; headless restarts on the file). Refuses to discard unsaved changes unless allowed. |
+| `blender_save_file` | `path?` | Saves the current file, or saves a copy to/at `path`. |
+| `blender_list_scenes` | — | Scene names and active scene. |
+| `blender_create_scene` | `name` | Creates and activates a new scene. |
+| `blender_set_scene` | `name` | Makes an existing scene active. |
+| `blender_list_objects` | `object_type?` | Objects in the active scene with type, transform, dimensions, materials, and render visibility. |
+| `blender_get_object` | `name` | Full typed summary: transforms, data, camera/light fields, materials, modifiers, vertex/poly counts. |
+| `blender_add_object` | `object_type="MESH"`, `name?`, `primitive?`, `location?`, `rotation_degrees?`, `scale?`, `material?`, `lens?`, `light_type?`, `energy?`, `light_color?` | Adds a mesh primitive, camera, light, or empty; returns its summary. |
+| `blender_update_object` | `name`, `location?`, `rotation_degrees?`, `scale?`, `dimensions?`, `hide_render?`, `hide_viewport?`, `lens?`, `energy?`, `light_color?` | Updates provided fields only. |
+| `blender_delete_object` | `name` | Removes an object and its data block when unused. |
+| `blender_list_materials` | — | Material names with base color, metallic, roughness, alpha. |
+| `blender_create_material` | `name`, `base_color=[0.8,0.8,0.8,1.0]`, `metallic=0.0`, `roughness=0.5`, `emission_color?`, `emission_strength=0.0`, `alpha=1.0` | Creates a Principled material and returns its summary. Colors use 0–1 RGBA tuples. |
+| `blender_assign_material` | `object_name`, `material_name` | Assigns a material to the object's first slot (creating one if needed). |
+| `blender_render_image` | `output_path`, `camera?`, `engine?`, `resolution_x?`, `resolution_y?`, `samples?`, `timeout_seconds=180` | Sets the supplied render fields, renders the active scene to `output_path`, returns path, engine, resolution, elapsed seconds. |
+| `blender_export_scene` | `filepath`, `format="glb"`, `selected_only=False`, `apply_modifiers=True`, `timeout_seconds=120` | Exports via glTF/GLB, FBX, OBJ, or STL; returns path and format. |
+| `blender_execute_python` | `code`, `timeout_seconds=30` | Runs Python fallback with `bpy`, `bmesh`, `mathutils`, `C` (context), `D` (data), captures stdout/stderr; an expression value or `result` variable is returned. |
+
+Blender object names are used as identifiers; missing names return
+`object_not_found`. Output paths may be absolute or `~`-relative; relative paths
+resolve against the open `.blend` directory and fail with `relative_path_requires_saved_file`
+when no file is saved. `blender_execute_python` has unrestricted `bpy` access;
+it can do anything the Blender UI can, including deleting data or overwriting
+files. Infinite loops hang the app and are the caller's responsibility.
+
+## CLI and configuration
+
+Entry point: `blender-mcp` (also `python -m blender_mcp`).
+
+| Command | Behavior |
+|---|---|
+| `blender-mcp` / `blender-mcp serve` | MCP server over stdio (diagnostics to stderr only). |
+| `blender-mcp serve --transport http [--host 127.0.0.1] [--port 8766]` | Streamable HTTP at `/mcp`, bearer auth required. Non-loopback hosts need `--allow-remote` and `--allowed-host`. |
+| `blender-mcp install-bridge [--no-enable]` | Copies the add-on, creates the live token, and enables the add-on through Blender when no Blender GUI is running; when one is running it prints the manual enable/restart step. |
+| `blender-mcp doctor [--json]` | Reports app, version, Flatpak, add-on files, enabled state, live reachability, token permissions. |
+
+HTTP token source order: `--token-file` > `BLENDER_MCP_HTTP_TOKEN` >
+`~/.config/blender-mcp/http.token` (created with mode `0600` when absent).
+
+| Environment variable | Meaning |
+|---|---|
+| `BLENDER_MCP_BACKEND` | Default backend: `auto`, `live`, `headless`. |
+| `BLENDER_MCP_FILE` | `.blend` file opened by the headless session when started lazily. |
+| `BLENDER_MCP_FLATPAK_APP` | Flatpak app id (default `org.blender.Blender`). |
+| `BLENDER_MCP_BLENDER_CMD` | Command prefix override instead of `flatpak run --command=blender ...`. |
+| `BLENDER_MCP_TIMEOUT` | Bridge request timeout in seconds (default 30; render/export may run longer). |
+| `BLENDER_MCP_HTTP_TOKEN` | Bearer token for HTTP transport. |
+
+## Packaging and user-facing files
+
+- Python package with wheel/sdist; `uvx --from git+https://github.com/Lurima12/blender-mcp blender-mcp`
+  and `pipx install git+https://github.com/Lurima12/blender-mcp` work from a clean install.
+- `.mcpb` bundle in GitHub Releases built from `manifest.json` with `mcpb pack`.
+- `README.md` order: what it does + example prompts, requirements, quick install,
+  per-client setup, safety notes, troubleshooting, feedback (GitHub Issues link).
+- `docs/TOOLS.md` and `docs/DEVELOPMENT.md` hold tool details and developer
+  material moved out of the README. Issue templates live in `.github/ISSUE_TEMPLATE/`.
+
+## Requirement trace
+
+R1 not applicable (Godot repo); R2 typed Blender tools; R3 modes; R4 MCP
+transports; R5 security; R6 packaging; R7 README/docs split; R8 GitHub hygiene;
+R9 documentation updates and checkpoint commits/tags.
