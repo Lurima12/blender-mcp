@@ -1,7 +1,9 @@
 # ARCHITECTURE.md — how blender-mcp is built
 
-Status: proposed structure to confirm during M1; update this file in the same
-change as any structural edit.
+Status: implemented through M2 (2026-12-29); update this file in the same change
+as any structural edit. **Live-first:** `auto` probes and prefers the live
+add-on bridge; headless is the fallback and the installer auto-enables the
+add-on when Blender is closed.
 
 ## Components
 
@@ -33,19 +35,20 @@ the main thread: in live mode inside a persistent `bpy.app.timers` callback; in
 headless mode inside the `while` loop of the `-b --python` script. One request
 is executed at a time.
 
-## Repository layout (suggested, to confirm)
+## Repository layout (implemented)
 
 ```
-pyproject.toml, manifest.json, server.py   # package, MCPB bundle, entry shim
+pyproject.toml, manifest.json, server.py, .mcpbignore   # package, MCPB bundle, shim
 src/blender_mcp/
-  cli.py, config.py, server.py, http.py
-  bridge.py, backends.py, processes.py
+  cli.py, config.py, server.py, http.py, errors.py
+  bridge.py, backends.py, operations.py, paths.py, files.py
   install.py, doctor.py
-  addon/blender_mcp_bridge/__init__.py, core.py, headless_main.py
+  addon/headless_main.py
+  addon/blender_mcp_bridge/__init__.py, server.py, actions.py
 tests/unit/, tests/integration/
-scripts/checkpoint.py, build-dist.sh
+scripts/checkpoint.py, build-dist.sh, clean-install-check.sh
 docs/TOOLS.md, docs/DEVELOPMENT.md
-.github/ISSUE_TEMPLATE/, workflows/
+.github/ISSUE_TEMPLATE/, workflows/ci.yml
 ```
 
 ## Files and paths
@@ -81,11 +84,15 @@ One request per TCP connection, one JSON line each way, UTF-8:
 - Headless script: reads token + port files, starts the socket thread, writes
   the ready file, then loops processing queued requests. `shutdown` stops the
   loop, joins the socket thread, removes ready/discovery files, closes Blender.
-- Live add-on: `register()` starts the server and registers a persistent timer;
-  `unregister()` stops both and removes `live.json`. File-open RPC is handled
-  carefully because Blender clears timers on file load; verify and re-arm with a
-  persistent `load_post` handler if needed, otherwise refuse live file switching
-  with a clear message and document the limitation.
+- Live add-on: `register()` starts the server and registers a timer with
+  `persistent=True`; `unregister()` stops both and removes `live.json`. Blender
+  keeps persistent timers across `wm.open_mainfile`, so the live bridge stays
+  alive after `file.open` (verified by the live integration test). During
+  startup registration `bpy.data` may be `_RestrictData`, so `register()` avoids
+  touching data and records the filepath through a guarded helper.
+- Dirty tracking: actions mark an internal flag for data-API edits (scene,
+  object, material, render, Python); `bpy.data.is_dirty` is OR-ed in for user
+  edits. `file.save` and `file.open` reset the flag.
 
 ## Actions (RPC surface)
 
@@ -133,11 +140,12 @@ prints the manual Preferences step plus restart.
 - The add-on registers no automatic file-write handlers; it only acts on
   explicit bridge requests.
 
-## Open decisions
+## Resolved decisions
 
-| ID | Decision | Default |
+| ID | Decision | Outcome |
 |---|---|---|
-| D1 | Live `file.open` after `wm.open_mainfile`. | Preferred: persistent `load_post` handler re-arms the timer; fallback: refuse live switching with instructions, headless still switches. Verify in M3. |
-| D2 | Export operator keyword arguments in Blender 5.3. | Inspect `bpy.ops.wm.*_export.get_rna_type()` at M3 and pass only supported keywords. |
-| D3 | Render engine names in headless mode. | Accept `BLENDER_EEVEE`, `CYCLES`, `BLENDER_WORKBENCH`; integration tests use the fastest engine that renders reliably under Flatpak. |
-| D4 | Add-on packaging: legacy `scripts/addons` package vs extension. | Legacy user add-on package for v0.1; verified by headless enable test. |
+| D1 | Live `file.open` after `wm.open_mainfile`. | A `persistent=True` timer keeps polling across file loads; live open works and is covered by the GUI integration test (save copy, reopen original, read objects/materials). |
+| D2 | Export operator keyword arguments in Blender 5.3. | Verified exact keywords: glTF (`export_format`/`use_selection`/`export_apply`), FBX (`use_selection`/`use_mesh_modifiers`), OBJ/STL (`export_selected_objects`/`apply_modifiers`). All five formats tested. |
+| D3 | Render engine names in headless mode. | `BLENDER_EEVEE`, `CYCLES`, `BLENDER_WORKBENCH` all render under Flatpak in background mode. Cycles (4 samples) and Workbench are fast; first EEVEE render compiles shaders (~19 s on the test machine). |
+| D4 | Add-on packaging: legacy `scripts/addons` package vs extension. | Legacy user add-on package installed under `config/blender/5.3/scripts/addons`; auto-enable via `bpy.ops.preferences.addon_enable` verified in an isolated profile. |
+| D5 | Reliable unsaved-change detection. | Bridge tracks its own dirty flag plus `bpy.data.is_dirty`; `file.open` and headless restarts refuse dirty state unless `discard_unsaved=true`. |

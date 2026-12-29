@@ -2,10 +2,10 @@
 
 ```
 STATE
-milestone:      M0 spec pack        updated: 2026-12-29        by: agent
-done:           approved brief, spec pack, private GitHub repo + initial push
-in flight:      none
-next:           M1: package skeleton, MCP stdio/HTTP server, unit tests
+milestone:      M3 packaging/release  updated: 2026-12-29  by: agent
+done:           M0; M1 server (17 tools, stdio, HTTP auth); M2 Blender headless+live add-on bridges, installer auto-enable, doctor; unit+integration green; docs + .mcpb + CI written; live prioritized
+in flight:      M1+M2 checkpoint push, then clean-install/release verification from GitHub
+next:           push checkpoint-v0.1.0-rc.1, run scripts/clean-install-check.sh, publish release assets
 blocked by:     none
 ```
 
@@ -21,9 +21,9 @@ GitHub repository `Lurima12/blender-mcp`.
 | ID | Outcome | Status |
 |---|---|---|
 | M0 | Spec pack, local repo, private GitHub repo, initial checkpoint | done 2026-12-29 (`checkpoint-v0.0.1`) |
-| M1 | Python package + MCP server (stdio, HTTP auth) + unit tests, no app bridge yet | planned |
-| M2 | Blender add-on/headless bridge + tools + real-app headless/live tests + installer/doctor | planned |
-| M3 | `.mcpb`, README/docs, issue templates, CI, clean-install + release verification | planned |
+| M1 | Python package + MCP server (stdio, HTTP auth) + unit tests, no app bridge yet | done 2026-12-29 (`checkpoint-v0.1.0-rc.1`) |
+| M2 | Blender add-on/headless bridge + tools + real-app headless/live tests + installer/doctor | done 2026-12-29 (same checkpoint) |
+| M3 | `.mcpb`, README/docs, issue templates, CI, clean-install + release verification | in progress |
 
 ## Key decisions
 
@@ -41,8 +41,12 @@ GitHub repository `Lurima12/blender-mcp`.
 
 - `AGENTS.md`, `INTERFACE.md`, `ARCHITECTURE.md`, `CRITERIA.md` — spec pack.
 - `PROGRESS.md`, `CHANGELOG.md` — state and history; updated every checkpoint.
-- `src/blender_mcp/`, `src/blender_mcp/addon/` — to be created in M1/M2.
-- `tests/`, `scripts/`, `docs/`, `.github/` — to be created in M1/M3.
+- `src/blender_mcp/` — CLI, MCPServer tools, HTTP auth, bridges/backends, installer, doctor.
+- `src/blender_mcp/addon/blender_mcp_bridge/` — `__init__.py`, `server.py`, `actions.py`; `addon/headless_main.py`.
+- `tests/unit/` — config/paths, fake bridge, HTTP auth, file installer, stdio.
+- `tests/integration/test_blender_real.py` — real Flatpak headless + live GUI tests.
+- `scripts/` — `checkpoint.py`, `build-dist.sh`, `clean-install-check.sh`.
+- `docs/`, `.github/`, `manifest.json`, `server.py`, `.mcpbignore` — user docs, issue templates, CI, MCPB bundle.
 
 ## Verification log
 
@@ -55,15 +59,21 @@ GitHub repository `Lurima12/blender-mcp`.
 | 2026-12-29 | Engine assignment | `scene.render.engine='CYCLES'` in `-b` | accepted; enum lists only `BLENDER_EEVEE` |
 | 2026-12-29 | MCP SDK version | `pip index versions mcp`; venv import check | 2.4.1 latest; Python >=3.11; `MCPServer` API |
 | 2026-12-29 | GitHub auth | `gh auth status` | Logged in as Lurima12, scopes gist, read:org, repo, workflow |
+| 2026-12-29 | Blender probes | `blender -b --factory-startup --python probe.py` | window exists; scene switching works; all 10 mesh primitives; Cycles/Workbench/EEVEE and GLB/glTF/FBX/OBJ/STL exporters work; EEVEE first render ~19 s, Cycles 160×120/4 samples <2 s |
+| 2026-12-29 | Add-on auto-enable | `blender-mcp install-bridge` in isolated profile | add-on copied, `BLENDER_MCP_ADDON_ENABLED=True`, `userpref.blend` written |
+| 2026-12-29 | Live GUI via MCP + API | `test_live_gui_and_auto_fallback` | live state/create/objects/materials/python/render/export/save + file reopen passed; after Blender stop: explicit live error, auto headless fallback on saved file passed |
+| 2026-12-29 | Headless full workflow | `test_headless_full_workflow` | scene/objects/materials/python/render PNG/exports all 5 formats/save+copy/dirty guard/reopen/delete/scene switch passed |
+| 2026-12-29 | Lint | `.venv/bin/ruff check src tests scripts` | All checks passed |
+| 2026-12-29 | MCPB | `bash scripts/build-dist.sh`; `mcpb unpack`; `uv run ... server.py --version` | manifest valid; 64K bundle (29 files) packed; unpacked entry prints `blender-mcp 0.1.0` |
 
 ## Assumptions
 
 | ID | Assumption | Must confirm by |
 |---|---|---|
-| A1 | `~/.config/blender-mcp` is readable/writable inside the Flatpak because `$HOME` is exposed. | M2 headless/live bridge |
-| A2 | Flatpak Blender headless can enable a legacy user add-on under `scripts/addons` and save preferences. | M2 installer test |
-| A3 | At least one render engine works headlessly under Flatpak without a display; fallback is Workbench/EEVEE/Cycles CPU. | M2 render test |
-| A4 | Live `wm.open_mainfile` can re-arm the add-on timer; otherwise live file switching is documented as unsupported. | M2 live test |
+| A1 | Config dir readable/writable inside Flatpak via `--env=BLENDER_MCP_CONFIG_DIR` (confirmed by headless + live tests). | confirmed 2026-12-29 |
+| A2 | Flatpak Blender enables a legacy add-on under `scripts/addons` and saves preferences (confirmed using isolated `BLENDER_USER_CONFIG`/`BLENDER_USER_SCRIPTS` profile). | confirmed 2026-12-29 |
+| A3 | Render engines work headlessly under Flatpak. All three do; Cycles is the fast, reliable test engine. | confirmed 2026-12-29 |
+| A4 | Live `wm.open_mainfile` keeps the persistent timer alive. Confirmed by live reopen test. | confirmed 2026-12-29 |
 
 ## Open questions
 
@@ -71,15 +81,27 @@ None blocking. Future decisions `D1..D4` are tracked in `ARCHITECTURE.md`.
 
 ## Known issues
 
-None yet.
+- Live render/export block Blender's UI until they finish (single main-thread
+  request queue); timeouts are RPC wait limits, the Blender operation may
+  continue.
+- `blender_execute_python` marks the file dirty conservatively even for
+  read-only code, so opening another file afterwards needs save or
+  `discard_unsaved=true`.
+- Add-on path is version-specific (`5.3`); `BLENDER_MCP_ADDONS_DIR` exists for
+  other versions but is not auto-detected.
+- No undo-stack integration for live bridge edits.
 
 ## Measurements
 
 | Item | Value | Date |
 |---|---|---|
-| Headless bridge ready time | TBD | — |
-| Render 320×240 duration (engine TBD) | TBD | — |
-| Headless test suite duration | TBD | — |
+| Headless bridge ready time | 3.118 s (first MCP stdio e2e run, factory startup) | 2026-12-29 |
+| Render 160×120, Cycles 4 samples | 0.67–0.92 s, valid PNG | 2026-12-29 |
+| Render 160×120, EEVEE first run / Workbench | 19.23 s (shader compile) / 1.2 s | 2026-12-29 |
+| Unit tests | 12 passed in ~8 s | 2026-12-29 |
+| Integration tests | 2 passed in 28.23 s (real Flatpak, live GUI window) | 2026-12-29 |
+| Full suite (unit + integration) | 14 passed in 36.43 s | 2026-12-29 |
+| Export tests | GLB 3.7 KB, glTF+bin, FBX ~31 KB, OBJ ~1 KB, STL ~0.7 KB; all exit FINISHED | 2026-12-29 |
 
 ## Credits
 
