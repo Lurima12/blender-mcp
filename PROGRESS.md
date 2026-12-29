@@ -2,10 +2,10 @@
 
 ```
 STATE
-milestone:      v0.2.0 Gelombang 1 + CR-1  updated: 2026-12-29  by: agent
-done:           native Flatpak/native runtime; dynamic add-on path; live background render/export worker; native Blender 5.3 live+headless verified; 16 tests; docs updated
-in flight:      final checks, checkpoint-v0.2.0 push, release v0.2.0
-next:           build dist, push, verify CI + clean install, publish v0.2.0
+milestone:      v0.2.0 shipped (Gelombang 1 + CR-1)  updated: 2026-12-29  by: agent
+done:           native runtime; dynamic add-on path; background live worker; native Blender 5.3 live+headless verified; 16 tests; clean uvx/pipx; release v0.2.0; CI green
+in flight:      none
+next:           Gelombang 2 (undo + backup, error capture, optional refinements) when approved
 blocked by:     none
 ```
 
@@ -74,6 +74,9 @@ GitHub repository `Lurima12/blender-mcp`.
 | 2026-12-29 | Background worker (CR-1) | live integration test + manual probe | live render/export `background_worker: true`, bridge state calls < 1 s during render, settings persisted (CYCLES, LiveCam, 160×120), live stayed alive after jobs |
 | 2026-12-29 | Native runtime (CR-1) | official Blender 5.3.0 Linux x64, isolated profile, `BLENDER_MCP_RUNTIME=native` | dynamic path detected `.../scripts/addons`, auto-enable OK, live GUI edits, worker Cycles render 160×120 + GLB export, fallback headless reopened `.blend` with material/dimensions |
 | 2026-12-29 | Full suite 0.2.0 | `.venv/bin/python -m pytest tests/unit tests/integration -q` | 16 passed in 47.54 s; ruff clean |
+| 2026-12-29 | Clean install 0.2.0 | `scripts/clean-install-check.sh` at `19f2aae` | clean uvx cache + pipx venv print `blender-mcp 0.2.0` |
+| 2026-12-29 | Release v0.2.0 | `gh release create v0.2.0 dist/*` | `blender-mcp.mcpb`, `blender_mcp-0.2.0-py3-none-any.whl`, sdist at https://github.com/Lurima12/blender-mcp/releases/tag/v0.2.0 |
+| 2026-12-29 | GitHub Actions CI 0.2.0 | run 52538074121 on code commit `19f2aae` | success (ruff, checkpoint gate, 13 unit tests on Python 3.12) |
 
 ## Assumptions
 

@@ -36,6 +36,12 @@ SemVer and documentation/checkpoint entries use ISO dates.
   detection; the live GUI test runs render in a thread while calling
   `blender_get_state` in a loop (< 1 s each) and checks settings persistence.
 
+### Release (2026-12-29)
+- GitHub release `v0.2.0` with `blender-mcp.mcpb`, wheel, and sdist:
+  https://github.com/Lurima12/blender-mcp/releases/tag/v0.2.0
+- Clean uvx/pipx installs print `blender-mcp 0.2.0`; CI run 52538074121 (Python
+  3.12, 13 unit tests + ruff + gate) passed on code commit `19f2aae`.
+
 ### Verified (2026-12-29)
 - Real native Blender 5.3.0 Linux x64 from download.blender.org with isolated
   `BLENDER_USER_CONFIG`/`BLENDER_USER_SCRIPTS`: runtime `native`, dynamic path
