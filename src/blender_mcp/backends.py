@@ -28,31 +28,27 @@ LIVE_ERROR_HINT = (
 
 
 def stage_runtime(config: Config) -> Path:
-    """Copy the add-on package + headless entry into the user's config dir for Flatpak Blender."""
+    """Copy the add-on package, headless entry, and live worker into the config dir for Blender."""
     destination = ensure_dir(config.runtime_dir, 0o700)
     package_dir = ensure_dir(destination / "blender_mcp_bridge", 0o700)
     addon_files = resources.files("blender_mcp").joinpath("addon")
-    sources = {"__init__.py": addon_files.joinpath("blender_mcp_bridge/__init__.py")}
-    for name in RUNTIME_ADDON_FILES:
-        sources[name] = addon_files.joinpath("blender_mcp_bridge").joinpath(name)
-    sources["__init__.py"] = addon_files.joinpath("blender_mcp_bridge/__init__.py")
-    for name, source in sources.items():
-        text = source.read_text(encoding="utf-8")
-        target = package_dir / name
+    targets: list[tuple[object, Path]] = [
+        (addon_files.joinpath("blender_mcp_bridge").joinpath(name), package_dir / name) for name in RUNTIME_ADDON_FILES
+    ]
+    targets.extend(
+        [
+            (addon_files.joinpath("headless_main.py"), destination / "headless_main.py"),
+            (addon_files.joinpath("worker_main.py"), destination / "worker_main.py"),
+        ]
+    )
+    for source, target in targets:
+        text = source.read_text(encoding="utf-8")  # type: ignore[union-attr]
         try:
             unchanged = target.exists() and target.read_text(encoding="utf-8") == text
         except OSError:
             unchanged = False
         if not unchanged:
             atomic_write_text(target, text, mode=0o600)
-    headless_text = addon_files.joinpath("headless_main.py").read_text(encoding="utf-8")
-    headless_target = destination / "headless_main.py"
-    try:
-        unchanged = headless_target.exists() and headless_target.read_text(encoding="utf-8") == headless_text
-    except OSError:
-        unchanged = False
-    if not unchanged:
-        atomic_write_text(headless_target, headless_text, mode=0o600)
     return destination
 
 

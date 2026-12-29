@@ -2,8 +2,8 @@
 
 Let an AI assistant work inside Blender 5.3. `blender-mcp` is a
 [Model Context Protocol](https://modelcontextprotocol.io) server for Blender
-installed as a Flatpak. It works with any MCP-capable client: Claude, ChatGPT,
-Cursor, Grok, and others.
+installed as a **Flatpak or a native Linux build**. It works with any
+MCP-capable client: Claude, ChatGPT, Cursor, Grok, and others.
 
 ## 1. What it does
 
@@ -14,7 +14,9 @@ Cursor, Grok, and others.
   tools do not cover.
 - **Two ways to work, live first:**
   - **Live** — edits the Blender window you already have open through a small
-    add-on bridge, so you can watch changes happen.
+    add-on bridge, so you can watch changes happen. In live mode, render and
+    export run in a background Blender worker from a temporary snapshot, so the
+    Blender UI and the bridge stay responsive.
   - **Headless** — a background Blender process for automation or when no GUI
     is running.
   - In the default `auto` mode, the server **always uses the live Blender
@@ -40,18 +42,26 @@ Things you can ask your assistant:
 
 ## 2. Requirements
 
-- Linux with **Flatpak** and **Blender 5.3** installed as the Flatpak app
-  `org.blender.Blender`:
-  ```bash
-  flatpak install flathub org.blender.Blender
-  flatpak run --command=blender org.blender.Blender --version
-  ```
-  Tested with Blender 5.3.0. Other versions are untested.
+- Linux with **Blender 5.3**, either:
+  - **Flatpak** (`org.blender.Blender`):
+    ```bash
+    flatpak install flathub org.blender.Blender
+    flatpak run --command=blender org.blender.Blender --version
+    ```
+    Tested with Blender 5.3.0.
+  - **Native build**, with `blender` on your `PATH` (or any executable via
+    `BLENDER_MCP_BLENDER_CMD=/full/path/to/blender`).
+  - If **both** are installed, `auto` uses the Flatpak app. Force native with
+    `BLENDER_MCP_RUNTIME=native` (or `blender-mcp serve --runtime native`), or
+    force Flatpak with `BLENDER_MCP_RUNTIME=flatpak`. `blender-mcp doctor` shows
+    which runtime and executable are active.
 - An MCP client.
 - [`uv`](https://docs.astral.sh/uv/) (recommended, installs Python for you) or
   [`pipx`](https://pipx.pypa.io/) with Python 3.11 or newer.
 - For live mode (recommended): the **Blender MCP Bridge** add-on, installed by
-  `blender-mcp install-bridge`, and a graphical Blender session.
+  `blender-mcp install-bridge`, and a graphical Blender session. The installer
+  asks the selected Blender where its user add-ons live, so the same command
+  works for Flatpak and native installs and different Blender versions.
 - Rendering uses whatever render device Blender can use (EEVEE, Cycles CPU/GPU,
   or Workbench). Export uses Blender's bundled glTF/FBX/OBJ/STL exporters.
 
@@ -96,8 +106,10 @@ every change in your open Blender window. Install the add-on:
 blender-mcp install-bridge
 ```
 
-- If Blender is **not running**, the installer copies the add-on, **enables it
-  in Blender's preferences automatically**, and then you just start Blender.
+- If Blender is **not running**, the installer detects the user add-ons folder
+  from the selected Blender, copies the add-on, **enables it in Blender's
+  preferences automatically**, and then you just start Blender. Use
+  `--runtime native` or `--runtime flatpak` to choose when both are installed.
 - If Blender **is already running**, the installer copies the add-on but leaves
   preferences alone. Close Blender, reopen it, and make sure **Blender MCP
   Bridge** is enabled in `Edit > Preferences > Add-ons`.
@@ -218,21 +230,29 @@ blender-mcp serve --transport http --host 127.0.0.1 --port 8766
   edit, so it marks the file dirty. Save deliberately with `blender_save_file`.
 - **Render settings persist.** `blender_render_image` changes the active
   scene's camera, engine, resolution, and samples when you pass those arguments.
+- **Live render/export uses a temporary snapshot.** In live mode the server
+  writes a hidden temporary `.blend` copy, runs a second background Blender
+  process on it, and deletes the copy afterwards. It needs extra memory/GPU while
+  running; the helper process ignores your add-ons/preferences. If the saved
+  `.blend` folder is read-only, the snapshot goes to the server config folder
+  instead (relative asset paths may then resolve differently).
 - **Python execution is unrestricted** inside Blender and runs with your user
   permissions. Only connect clients you trust.
 - **Tokens are passwords.** Bridge traffic stays on `127.0.0.1`,
   `~/.config/blender-mcp/live.token` is mode `600`, and HTTP always requires a
   bearer token. Never commit or paste tokens, and use TLS for remote access.
 - **File location:** Flatpak Blender can read and write files under your home
-  directory, but not host `/tmp`. Keep `.blend` files and outputs under your
-  home folder.
+  directory, but not host `/tmp`; keep `.blend` files and outputs under your
+  home folder in Flatpak mode. Native Blender has no such restriction.
 
 ## 6. Troubleshooting
 
 | Symptom | Fix |
 |---|---|
 | `blender-mcp: command not found` | Open a new terminal after `pipx ensurepath`, or run `uv tool install --from git+https://github.com/Lurima12/blender-mcp.git blender-mcp`. In GUI clients use the full path from `which uvx` or `which blender-mcp`. |
-| `flatpak` cannot find Blender / `app_not_found` | Install it with `flatpak install flathub org.blender.Blender`; confirm `flatpak run --command=blender org.blender.Blender --version` prints 5.3.x. |
+| `app_not_found` / Blender not found | Flatpak: install it with `flatpak install flathub org.blender.Blender`; confirm `flatpak run --command=blender org.blender.Blender --version` prints 5.3.x. Native: put an executable `blender` on `PATH`, or set `BLENDER_MCP_BLENDER_CMD=/full/path/to/blender`. Run `blender-mcp doctor` to see the selected runtime. |
+| Both native and Flatpak Blender are installed; wrong one is used | `auto` prefers Flatpak. Use `BLENDER_MCP_RUNTIME=native` (or `flatpak`), or pass `--runtime native` to `blender-mcp install-bridge` / `serve` / `doctor`. |
+| Installer cannot detect the add-ons folder (`addon_path_detection_failed`) | The selected Blender did not start. Check `blender-mcp doctor`; update `doctor`'s add-on path hint. Set `BLENDER_MCP_ADDONS_DIR` explicitly if you use an unusual build. |
 | Client cannot fetch the repository | It is private. Run `gh auth login` and `gh auth setup-git` for your user, then retry `uvx ...`. |
 | Live bridge is not detected (`live_bridge_unavailable`) | Run `blender-mcp install-bridge`. If Blender was already open, close and restart it, then check `Edit > Preferences > Add-ons` and enable **Blender MCP Bridge** if needed. `blender-mcp doctor` shows installed/enabled/reachable state. Ask the assistant to use `backend="live"` to diagnose; `auto` falls back to headless. |
 | Installer said it skipped enabling the add-on | Blender was running, so preferences were not touched. Close Blender, reopen it, and enable **Blender MCP Bridge** under `Edit > Preferences > Add-ons` (or run `blender-mcp install-bridge` again while Blender is closed). |

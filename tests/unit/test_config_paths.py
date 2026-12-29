@@ -6,6 +6,8 @@ from pathlib import Path
 
 import pytest
 
+from blender_mcp import config as config_module
+from blender_mcp.blender_paths import parse_paths_output, resolve_addons_dir
 from blender_mcp.config import Config
 from blender_mcp.errors import BlenderMcpError
 from blender_mcp.files import atomic_write_text, ensure_token, read_token
@@ -27,11 +29,13 @@ def _clear_env(monkeypatch):
 def test_config_env_command_and_paths(tmp_path, monkeypatch):
     _clear_env(monkeypatch)
     monkeypatch.setenv("BLENDER_MCP_CONFIG_DIR", str(tmp_path / "cfg"))
+    monkeypatch.setattr(config_module, "flatpak_app_installed", lambda app: True)
+    monkeypatch.setattr(config_module, "find_native_blender", lambda: "/usr/bin/blender")
     cfg = Config.from_env()
     assert cfg.backend == "auto" and cfg.flatpak_app == "org.blender.Blender"
     assert cfg.live_token_path == tmp_path / "cfg" / "live.token"
     assert cfg.http_token_path == tmp_path / "cfg" / "http.token"
-    assert cfg.addons_dir.name == "addons" and "5.3" in str(cfg.addons_dir)
+    assert cfg.addons_dir is None  # detected from the selected Blender at install/doctor time
     cmd, env = cfg.build_command(["--version"], extra_env={"BLENDER_MCP_CONFIG_DIR": str(tmp_path / "cfg")})
     assert cmd[:3] == ["flatpak", "run", f"--env=BLENDER_MCP_CONFIG_DIR={tmp_path / 'cfg'}"]
     assert cmd[3:6] == ["--command=blender", "org.blender.Blender", "--version"]
@@ -115,8 +119,56 @@ def test_path_resolution_rules(tmp_path):
     assert excinfo.value.code == "invalid_format"
 
 
+def test_runtime_selection_and_dynamic_addons_dir(tmp_path, monkeypatch):
+    _clear_env(monkeypatch)
+    monkeypatch.setenv("BLENDER_MCP_CONFIG_DIR", str(tmp_path / "cfg"))
+    monkeypatch.setattr(config_module, "flatpak_app_installed", lambda app: True)
+    monkeypatch.setattr(config_module, "find_native_blender", lambda: "/usr/bin/blender")
+    cfg = Config.from_env()
+    assert cfg.runtime_choice.kind == "flatpak" and cfg.uses_flatpak() is True
+
+    # auto falls back to a native `blender` on PATH when Flatpak is absent
+    monkeypatch.setattr(config_module, "flatpak_app_installed", lambda app: False)
+    native = Config.from_env()
+    assert native.runtime_choice.kind == "native" and native.runtime_choice.prefix == ("/usr/bin/blender",)
+    assert native.uses_flatpak() is False
+    cmd, env = native.build_command(["--version"], extra_env={"BLENDER_MCP_CONFIG_DIR": str(tmp_path / "cfg")})
+    assert cmd == ["/usr/bin/blender", "--version"]
+    assert env["BLENDER_MCP_CONFIG_DIR"] == str(tmp_path / "cfg")
+
+    # explicit native ignores Flatpak; explicit flatpak never silently falls back; custom command wins
+    monkeypatch.setenv("BLENDER_MCP_RUNTIME", "native")
+    monkeypatch.setattr(config_module, "flatpak_app_installed", lambda app: True)
+    assert Config.from_env().runtime_choice.kind == "native"
+    monkeypatch.setenv("BLENDER_MCP_RUNTIME", "flatpak")
+    monkeypatch.setattr(config_module, "flatpak_app_installed", lambda app: False)
+    with pytest.raises(BlenderMcpError) as excinfo:
+        _ = Config.from_env().runtime_choice
+    assert excinfo.value.code == "app_not_found"
+    custom = Config(cmd_override="/opt/blender --quiet", runtime="flatpak")
+    assert custom.runtime_choice.kind == "custom" and custom.uses_flatpak() is False
+    assert custom.build_command(["-b"])[0][:3] == ["/opt/blender", "--quiet", "-b"]
+
+    # no Flatpak and no native binary -> actionable error
+    monkeypatch.setenv("BLENDER_MCP_RUNTIME", "auto")
+    monkeypatch.setattr(config_module, "find_native_blender", lambda: None)
+    with pytest.raises(BlenderMcpError) as excinfo:
+        _ = Config().runtime_choice
+    assert excinfo.value.code == "app_not_found" and "BLENDER_MCP_BLENDER_CMD" in (excinfo.value.hint or "")
+
+    # path parser and explicit addons dir
+    payload = '{"scripts_dir": "/home/u/.config/blender/5.3/scripts", "blender_version": "5.3.0", "version": [5, 3, 0]}'
+    output = f"noise\nBLENDER_MCP_PATHS={payload}\n"
+    parsed = parse_paths_output(output)
+    assert parsed["addons_dir"] == "/home/u/.config/blender/5.3/scripts/addons"
+    assert parsed["blender_version"] == "5.3.0"
+    assert parse_paths_output("nothing useful") is None
+    explicit = Config(config_dir=tmp_path / "cfg", cmd_override="blender", addons_dir=tmp_path / "addons")
+    assert resolve_addons_dir(explicit) == tmp_path / "addons"
+
+
 def test_flatpak_visibility_guard(tmp_path):
-    cfg = Config(config_dir=tmp_path / "cfg")  # no cmd override -> Flatpak path guard active
+    cfg = Config(config_dir=tmp_path / "cfg", runtime="flatpak")  # Flatpak path guard active
     with pytest.raises(BlenderMcpError) as excinfo:
         resolve_render_output("/var/tmp/blender-mcp-out.png", "/home/nobody/scene.blend", cfg)
     assert excinfo.value.code == "path_not_visible_to_flatpak"

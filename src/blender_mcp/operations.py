@@ -2,16 +2,19 @@
 
 from __future__ import annotations
 
+import json
 import os
 import signal
 import struct
 import subprocess
+import uuid
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from .backends import BackendManager
+from .backends import BackendManager, stage_runtime
 from .errors import BlenderMcpError
+from .files import atomic_write_text, read_json
 from .paths import EXPORT_EXTENSIONS, resolve_export_output, resolve_render_output, truncate_output
 
 
@@ -195,6 +198,102 @@ def assign_material(manager: BackendManager, object_name: str, material_name: st
 # --- render, export, python ------------------------------------------------------------
 
 
+def _run_live_worker(
+    manager: BackendManager,
+    resolved,
+    *,
+    action: str,
+    params: dict[str, Any],
+    render_settings: dict[str, Any] | None,
+    timeout: float,
+    timed_out_code: str,
+    failed_code: str,
+) -> dict[str, Any]:
+    """Snapshot the live scene to a temp .blend, then render/export it in a background Blender process.
+
+    The live GUI's main thread only does a quick save-copy; the heavy work runs in a separate
+    `blender -b` process, so Blender's UI and the bridge stay responsive.
+    """
+    cfg = manager.config
+    state = resolved.request("state")
+    current = state.get("filepath") or None
+    token = uuid.uuid4().hex[:10]
+    worker_dir = cfg.config_dir / "worker"
+    worker_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        os.chmod(worker_dir, 0o700)
+    except OSError:
+        pass
+    snapshot_path = None
+    if current:
+        source_dir = Path(current).parent
+        if source_dir.is_dir() and os.access(source_dir, os.W_OK):
+            snapshot_path = source_dir / f".{Path(current).stem}.mcp-snapshot-{token}.blend"
+    if snapshot_path is None:
+        snapshot_path = worker_dir / f"snapshot-{token}.blend"
+    job_path = worker_dir / f"job-{token}.json"
+    result_path = worker_dir / f"result-{token}.json"
+    snapshot_params: dict[str, Any] = {"path": str(snapshot_path)}
+    if render_settings is not None:
+        snapshot_params["render_settings"] = render_settings
+    try:
+        snapshot = resolved.request("file.snapshot", snapshot_params)
+        job = {
+            "action": action,
+            "params": params,
+            "result_path": str(result_path),
+            "selected_objects": snapshot.get("selected_objects") or [],
+        }
+        atomic_write_text(job_path, json.dumps(job, indent=2), mode=0o600)
+        runtime = stage_runtime(cfg)
+        args = [
+            "-b",
+            # Never load user preferences/add-ons in the worker: otherwise the bridge add-on would
+            # register a second time, overwrite live.json, and remove it on worker exit.
+            "--factory-startup",
+            str(snapshot_path),
+            "--python-exit-code",
+            "1",
+            "--python",
+            str(runtime / "worker_main.py"),
+            "--",
+            str(job_path),
+        ]
+        cmd, env = cfg.build_command(args, extra_env=cfg.bridge_extra_env())
+        proc = run_process(cmd, env, timeout)
+        if proc.timed_out:
+            raise BlenderMcpError(
+                timed_out_code,
+                f"The background Blender worker did not finish within {timeout:g}s and was stopped.",
+                details={"output": proc.output, "background_worker": True},
+            )
+        data = read_json(result_path)
+        if not data:
+            raise BlenderMcpError(
+                failed_code,
+                f"The background Blender worker exited with code {proc.exit_code} without a result.",
+                details={"output": proc.output, "background_worker": True},
+            )
+        if not data.get("ok", False):
+            error = data.get("error") or {}
+            raise BlenderMcpError(
+                str(error.get("code", failed_code)),
+                str(error.get("message", "The background Blender worker reported an error.")),
+                details={"output": proc.output, "background_worker": True},
+            )
+        result = dict(data.get("result") or {})
+        result["background_worker"] = True
+        result["execution"] = "background_worker"
+        result["snapshot_used"] = True
+        return result
+    finally:
+        for path in (snapshot_path, snapshot_path.with_suffix(".blend1"), job_path, result_path):
+            try:
+                path.unlink()
+            except OSError:
+                pass
+
+
 def render_image(
     manager: BackendManager,
     *,
@@ -227,17 +326,30 @@ def render_image(
         params["resolution_y"] = resolution_y
     if samples is not None:
         params["samples"] = samples
-    try:
-        result = resolved.request("render.image", params, timeout=timeout + 5.0)
-    except BlenderMcpError as exc:
-        if exc.code == "bridge_timeout":
-            raise BlenderMcpError(
-                "render_timed_out",
-                f"Blender did not finish the render within {timeout:g}s. It may still be rendering; check Blender.",
-            ) from exc
-        if exc.code == "internal_error" and "no camera" in exc.message.lower():
-            raise BlenderMcpError("no_camera", "The active scene has no camera; add one or pass camera=<name>.") from exc
-        raise
+    if resolved.mode == "live":
+        settings = {key: value for key, value in params.items() if key != "output_path"}
+        result = _run_live_worker(
+            manager,
+            resolved,
+            action="render.image",
+            params=params,
+            render_settings=settings,
+            timeout=timeout,
+            timed_out_code="render_timed_out",
+            failed_code="render_failed",
+        )
+    else:
+        try:
+            result = resolved.request("render.image", params, timeout=timeout + 5.0)
+        except BlenderMcpError as exc:
+            if exc.code == "bridge_timeout":
+                raise BlenderMcpError(
+                    "render_timed_out",
+                    f"Blender did not finish the render within {timeout:g}s. It may still be rendering; check Blender.",
+                ) from exc
+            if exc.code == "internal_error" and "no camera" in exc.message.lower():
+                raise BlenderMcpError("no_camera", "The active scene has no camera; add one or pass camera=<name>.") from exc
+            raise
     dimensions = _png_dimensions(output) if output.exists() else None
     if dimensions is None or not output.exists() or output.stat().st_size == 0:
         try:
@@ -282,19 +394,33 @@ def export_scene(
             pass
         except OSError:
             pass
-    try:
-        result = resolved.request(
-            "export.scene",
-            {"filepath": str(target), "format": fmt, "selected_only": selected_only, "apply_modifiers": apply_modifiers},
-            timeout=timeout + 5.0,
+    export_params = {
+        "filepath": str(target),
+        "format": fmt,
+        "selected_only": selected_only,
+        "apply_modifiers": apply_modifiers,
+    }
+    if resolved.mode == "live":
+        result = _run_live_worker(
+            manager,
+            resolved,
+            action="export.scene",
+            params=export_params,
+            render_settings=None,
+            timeout=timeout,
+            timed_out_code="export_timed_out",
+            failed_code="export_failed",
         )
-    except BlenderMcpError as exc:
-        if exc.code == "bridge_timeout":
-            raise BlenderMcpError(
-                "export_timed_out",
-                f"Blender did not finish the export within {timeout:g}s. It may still be exporting; check Blender.",
-            ) from exc
-        raise
+    else:
+        try:
+            result = resolved.request("export.scene", export_params, timeout=timeout + 5.0)
+        except BlenderMcpError as exc:
+            if exc.code == "bridge_timeout":
+                raise BlenderMcpError(
+                    "export_timed_out",
+                    f"Blender did not finish the export within {timeout:g}s. It may still be exporting; check Blender.",
+                ) from exc
+            raise
     if not target.exists() or target.stat().st_size == 0:
         raise BlenderMcpError("export_failed", f"Blender export did not produce {target}.", details={"bridge_result": result})
     result["filepath"] = str(target)

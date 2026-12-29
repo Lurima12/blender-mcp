@@ -5,6 +5,7 @@ import shutil
 import signal
 import subprocess
 import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -70,6 +71,22 @@ def _stop_process(proc: subprocess.Popen):
             except (ProcessLookupError, PermissionError, OSError):
                 proc.kill()
             proc.wait(timeout=5)
+
+
+@requires_app
+def test_dynamic_addon_path_detection(home_tmp):
+    from blender_mcp.blender_paths import detect_blender_paths, resolve_addons_dir
+    from blender_mcp.config import Config
+
+    # Explicit config dir + no addons override: asks the selected Blender for its real scripts dir and caches it.
+    cfg = Config(backend="auto", config_dir=home_tmp / "detect-config", timeout=30)
+    detected = detect_blender_paths(cfg)
+    assert detected["source"] == "detected", detected
+    assert detected["addons_dir"].endswith("/scripts/addons")
+    assert Path(detected["addons_dir"]).is_absolute() and "blender" in detected["addons_dir"]
+    assert cfg.paths_cache_path.exists()
+    resolved = resolve_addons_dir(cfg)
+    assert str(resolved) == detected["addons_dir"]
 
 
 @requires_app
@@ -292,7 +309,7 @@ def test_live_gui_and_auto_fallback(home_tmp):
         time.sleep(0.25)
     installed = install_bridge(cfg)
     assert installed["enabled"] is True and installed["enable_skipped_reason"] is None
-    assert (cfg.addon_dir / "__init__.py").exists()
+    assert (cfg.addons_dir / "blender_mcp_bridge" / "__init__.py").exists()
     assert cfg.live_token_path.stat().st_mode & 0o077 == 0
 
     log_path = home_tmp / "blender-gui.log"
@@ -348,20 +365,49 @@ def test_live_gui_and_auto_fallback(home_tmp):
         assert saved["backend"] == "live" and Path(saved["filepath"]) == (project / "live.blend").resolve()
         assert saved["dirty"] is False and Path(saved["filepath"]).exists()
 
-        # Live typed tools beyond object editing: render and export through the running GUI.
-        rendered = operations.render_image(
-            mgr,
-            output_path=str(project / "live.png"),
-            camera="LiveCam",
-            engine="CYCLES",
-            resolution_x=160,
-            resolution_y=120,
-            samples=4,
-            timeout_seconds=90,
-            backend="auto",
-        )
+        # Live render runs in a background worker. While it runs, the bridge must keep answering quickly.
+        render_box: dict = {}
+
+        def _do_render():
+            try:
+                render_box["value"] = operations.render_image(
+                    mgr,
+                    output_path=str(project / "live.png"),
+                    camera="LiveCam",
+                    engine="CYCLES",
+                    resolution_x=160,
+                    resolution_y=120,
+                    samples=4,
+                    timeout_seconds=90,
+                    backend="auto",
+                )
+            except Exception as exc:  # surfaced in the main test thread
+                render_box["error"] = exc
+
+        worker_thread = threading.Thread(target=_do_render)
+        worker_thread.start()
+        latencies = []
+        while worker_thread.is_alive():
+            started = time.monotonic()
+            during = operations.get_state(mgr, "auto")
+            latencies.append(time.monotonic() - started)
+            assert during["backend"] == "live"
+            time.sleep(0.05)
+        worker_thread.join()
+        assert "error" not in render_box, render_box.get("error")
+        rendered = render_box["value"]
         assert rendered["backend"] == "live" and rendered["engine"] == "CYCLES"
+        assert rendered.get("background_worker") is True and rendered.get("execution") == "background_worker"
+        assert latencies and max(latencies) < 1.0, f"bridge blocked during live render: {latencies}"
         assert _png_size(Path(rendered["output_path"])) == (160, 120)
+        persisted = operations.execute_python(
+            mgr,
+            's = C.scene; result = {"engine": s.render.engine, "camera": s.camera.name, '
+            '"x": s.render.resolution_x, "y": s.render.resolution_y}',
+            30,
+            "auto",
+        )
+        assert persisted["result"] == {"engine": "CYCLES", "camera": "LiveCam", "x": 160, "y": 120}
         exported = operations.export_scene(
             mgr,
             filepath=str(project / "live.glb"),
@@ -372,6 +418,7 @@ def test_live_gui_and_auto_fallback(home_tmp):
             backend="auto",
         )
         assert exported["backend"] == "live" and Path(exported["filepath"]).exists()
+        assert exported.get("background_worker") is True and exported.get("execution") == "background_worker"
 
         # Save a copy, then reopen the original in the live GUI: the persistent timer must keep the bridge alive.
         copy = operations.save_file(mgr, str(project / "copy.blend"), "auto")
@@ -388,6 +435,7 @@ def test_live_gui_and_auto_fallback(home_tmp):
     finally:
         _stop_process(blender)
         log.close()
+        mgr.close()  # also clean up if an assertion failed inside the live section
         time.sleep(0.4)
 
     try:

@@ -6,6 +6,49 @@ SemVer and documentation/checkpoint entries use ISO dates.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-29
+
+### Added
+- **Native Blender support (CR-1):** `BLENDER_MCP_RUNTIME=auto|flatpak|native` and
+  `--runtime` on `serve`, `doctor`, `install-bridge`. `auto` uses Flatpak when
+  installed, otherwise native `blender` on PATH; `BLENDER_MCP_BLENDER_CMD` stays
+  the highest-priority custom command. Flatpak-only rules (`--env`, path
+  visibility, `flatpak ps` running check) now depend on the selected runtime.
+- **Dynamic add-on path detection (CR-1):** `blender_paths.py` asks the selected
+  Blender (Flatpak or native, any version) for `bpy.utils.user_resource('SCRIPTS')`
+  and derives `<scripts>/addons`; caches to `blender_paths.json` and falls back to
+  the cache when Blender is unavailable. Installer and doctor no longer hardcode
+  Blender 5.3 paths; `BLENDER_MCP_ADDONS_DIR` remains an override.
+- **Background worker for live render/export (CR-1):** live render and export no
+  longer block Blender's UI or the bridge. Main thread action `file.snapshot`
+  applies render settings (marking dirty) and writes a temporary copy with
+  `save_as_mainfile(copy=True)` while preserving the open file and dirty state,
+  returning selected object names. The host launches
+  `blender -b --factory-startup <snapshot> --python worker_main.py -- <job>` so
+  the worker cannot load the bridge add-on (avoiding duplicate `live.json`
+  takeover); it reuses `BlenderActions`, re-selects live selection for
+  `selected_only`, verifies output, and cleans up snapshot/job/result files.
+  Live results report `background_worker: true`, `execution: "background_worker"`,
+  and `snapshot_used: true`.
+- `doctor` reports runtime kind/label and dynamic add-on detection source/error.
+- Tests: 13 unit + 3 integration (16 total). New unit tests cover runtime
+  selection and path parser; new integration test verifies real dynamic path
+  detection; the live GUI test runs render in a thread while calling
+  `blender_get_state` in a loop (< 1 s each) and checks settings persistence.
+
+### Verified (2026-12-29)
+- Real native Blender 5.3.0 Linux x64 from download.blender.org with isolated
+  `BLENDER_USER_CONFIG`/`BLENDER_USER_SCRIPTS`: runtime `native`, dynamic path
+  `.../scripts/addons` detected and cached, auto-enable succeeded, live GUI
+  create/edit/material, background-worker Cycles render + GLB export succeeded,
+  bridge stayed live, explicit-live error + headless fallback reopened saved file.
+
+### Known limitations (0.2.0)
+- Background workers use a second Blender process (extra RAM/GPU); a read-only
+  source folder puts the snapshot in the server config folder, where relative
+  asset paths may resolve differently. Full undo integration and GDScript/Python
+  error capture remain Gelombang 2 items.
+
 ## [0.1.0] - 2026-12-29
 
 ### Added

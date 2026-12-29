@@ -2,10 +2,10 @@
 
 ```
 STATE
-milestone:      M3 complete — v0.1.0 shipped  updated: 2026-12-29  by: agent
-done:           M0-M3: 17 tools; live-first add-on + headless bridges; auto-enabling installer/doctor; 14 tests; README/docs/.mcpb; clean uvx+pipx; bundle e2e; release v0.1.0; CI green
-in flight:      none
-next:           none — ship future work from GitHub issues
+milestone:      v0.2.0 Gelombang 1 + CR-1  updated: 2026-12-29  by: agent
+done:           native Flatpak/native runtime; dynamic add-on path; live background render/export worker; native Blender 5.3 live+headless verified; 16 tests; docs updated
+in flight:      final checks, checkpoint-v0.2.0 push, release v0.2.0
+next:           build dist, push, verify CI + clean install, publish v0.2.0
 blocked by:     none
 ```
 
@@ -70,6 +70,10 @@ GitHub repository `Lurima12/blender-mcp`.
 | 2026-12-29 | Clean install (GitHub) | `bash scripts/clean-install-check.sh` at `b871e00` | clean uvx cache + clean pipx venv both print `blender-mcp 0.1.0` |
 | 2026-12-29 | Release v0.1.0 | `gh release create v0.1.0 dist/*` | assets: `blender-mcp.mcpb` (65,553 B), wheel (47,880 B), sdist (58,725 B) at https://github.com/Lurima12/blender-mcp/releases/tag/v0.1.0 |
 | 2026-12-29 | GitHub Actions CI | run 52518295376 on code commit `079a50b` | success (ruff, checkpoint gate, 12 unit tests on Python 3.12) |
+| 2026-12-29 | Dynamic add-on path (CR-1) | `blender-mcp doctor` (default config) + `test_dynamic_addon_path_detection` | detected Flatpak add-ons dir at `.../blender/5.3/scripts/addons`, source `detected`, cached to `blender_paths.json` |
+| 2026-12-29 | Background worker (CR-1) | live integration test + manual probe | live render/export `background_worker: true`, bridge state calls < 1 s during render, settings persisted (CYCLES, LiveCam, 160×120), live stayed alive after jobs |
+| 2026-12-29 | Native runtime (CR-1) | official Blender 5.3.0 Linux x64, isolated profile, `BLENDER_MCP_RUNTIME=native` | dynamic path detected `.../scripts/addons`, auto-enable OK, live GUI edits, worker Cycles render 160×120 + GLB export, fallback headless reopened `.blend` with material/dimensions |
+| 2026-12-29 | Full suite 0.2.0 | `.venv/bin/python -m pytest tests/unit tests/integration -q` | 16 passed in 47.54 s; ruff clean |
 
 ## Assumptions
 
@@ -84,17 +88,16 @@ GitHub repository `Lurima12/blender-mcp`.
 
 None blocking. Future decisions `D1..D4` are tracked in `ARCHITECTURE.md`.
 
-## Known issues
+## Known issues (0.2.0)
 
-- Live render/export block Blender's UI until they finish (single main-thread
-  request queue); timeouts are RPC wait limits, the Blender operation may
-  continue.
+- Live background render/export uses a second Blender process (extra RAM/GPU);
+  read-only source folders place the snapshot in the server config folder,
+  where relative asset paths may resolve differently.
 - `blender_execute_python` marks the file dirty conservatively even for
   read-only code, so opening another file afterwards needs save or
   `discard_unsaved=true`.
-- Add-on path is version-specific (`5.3`); `BLENDER_MCP_ADDONS_DIR` exists for
-  other versions but is not auto-detected.
-- No undo-stack integration for live bridge edits.
+- No undo-stack integration for live bridge edits; Python error capture remains a
+  Gelombang 2 item.
 
 ## Measurements
 
@@ -105,7 +108,8 @@ None blocking. Future decisions `D1..D4` are tracked in `ARCHITECTURE.md`.
 | Render 160×120, EEVEE first run / Workbench | 19.23 s (shader compile) / 1.2 s | 2026-12-29 |
 | Unit tests | 12 passed in ~8 s | 2026-12-29 |
 | Integration tests | 2 passed in 28.23 s (real Flatpak, live GUI window) | 2026-12-29 |
-| Full suite (unit + integration) | 14 passed in 36.43 s | 2026-12-29 |
+| Full suite 0.1.0 | 14 passed in 36.43 s | 2026-12-29 |
+| Full suite 0.2.0 | 16 passed in 47.54 s | 2026-12-29 |
 | Export tests | GLB 3.7 KB, glTF+bin, FBX ~31 KB, OBJ ~1 KB, STL ~0.7 KB; all exit FINISHED | 2026-12-29 |
 
 ## Credits

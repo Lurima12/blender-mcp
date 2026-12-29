@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from .backends import RUNTIME_ADDON_FILES
+from .blender_paths import detect_blender_paths
 from .bridge import probe_live, read_live_info
 from .config import Config
 from .errors import BlenderMcpError
@@ -48,11 +49,11 @@ def _app_version(config: Config) -> tuple[str | None, str | None]:
     return (lines[0] if lines else None), None
 
 
-def _addon_enabled(config: Config) -> bool | None:
+def _addon_enabled(config: Config, addons_dir: Path) -> bool | None:
     """Ask Blender whether the add-on is enabled in the user preferences (read-only)."""
     code = f"import bpy; print('BLENDER_MCP_ADDON_ENABLED=' + str('{ADDON_MODULE}' in bpy.context.preferences.addons))"
     extra_env = config.bridge_extra_env()
-    extra_env.setdefault("BLENDER_USER_SCRIPTS", str(config.addons_dir.parent))
+    extra_env.setdefault("BLENDER_USER_SCRIPTS", str(addons_dir.parent))
     try:
         cmd, env = config.build_command(
             ["-b", "--python-exit-code", "1", "--python-expr", code],
@@ -72,12 +73,17 @@ def _addon_enabled(config: Config) -> bool | None:
 
 def run_doctor(config: Config) -> dict[str, Any]:
     version, version_error = _app_version(config)
+    try:
+        choice = config.runtime_choice
+        runtime_kind, runtime_label = choice.kind, choice.label
+    except BlenderMcpError:
+        runtime_kind, runtime_label = "not_found", "not found"
     checks: list[dict[str, Any]] = []
     checks.append(
         {
             "name": "blender_responds",
             "status": "pass" if version else "fail",
-            "detail": version or version_error or "no output",
+            "detail": f"{version} via {runtime_label}" if version else (version_error or "no output"),
         }
     )
 
@@ -129,22 +135,40 @@ def run_doctor(config: Config) -> dict[str, Any]:
         }
     )
 
-    addon_present = (config.addon_dir / "__init__.py").exists()
+    # Add-on directory: explicit override, else ask the selected Blender (Flatpak or native).
+    addons_dir: Path | None = config.addons_dir
+    path_source = "explicit override" if addons_dir is not None else None
+    path_error: str | None = None
+    if addons_dir is None and version:
+        paths = detect_blender_paths(config)
+        path_source = paths.get("source")
+        path_error = paths.get("blender_error")
+        if paths.get("addons_dir"):
+            addons_dir = Path(paths["addons_dir"])
+    addon_dir = (addons_dir / ADDON_MODULE) if addons_dir else None
+    addon_present = bool(addon_dir and (addon_dir / "__init__.py").exists())
     enabled: bool | None = None
-    if addon_present and version:
-        enabled = _addon_enabled(config)
-    if not addon_present:
+    if addon_present and addon_dir is not None and version:
+        enabled = _addon_enabled(config, addons_dir)  # type: ignore[arg-type]
+    if addons_dir is None:
         addon_status = "warn"
-        addon_detail = f"not installed at {config.addon_dir}; run `blender-mcp install-bridge`"
+        addon_detail = (
+            "could not detect the add-ons directory"
+            + (f" ({path_error})" if path_error else "")
+            + "; set BLENDER_MCP_ADDONS_DIR or run `blender-mcp install-bridge`"
+        )
+    elif not addon_present:
+        addon_status = "warn"
+        addon_detail = f"not installed at {addon_dir}; run `blender-mcp install-bridge`"
     elif enabled is True:
         addon_status = "pass"
-        addon_detail = f"installed at {config.addon_dir}; enabled in Blender preferences"
+        addon_detail = f"installed at {addon_dir}; enabled in Blender preferences"
     elif enabled is False:
         addon_status = "warn"
-        addon_detail = f"installed at {config.addon_dir}; not enabled in Blender preferences"
+        addon_detail = f"installed at {addon_dir}; not enabled in Blender preferences"
     else:
         addon_status = "info"
-        addon_detail = f"installed at {config.addon_dir}; enabled state could not be read"
+        addon_detail = f"installed at {addon_dir}; enabled state could not be read"
     checks.append({"name": "addon", "status": addon_status, "detail": addon_detail})
 
     ready = read_json(config.headless_ready_path)
@@ -161,12 +185,21 @@ def run_doctor(config: Config) -> dict[str, Any]:
         "service": "blender-mcp",
         "config_dir": str(config.config_dir),
         "backend_setting": config.backend,
+        "runtime_setting": config.runtime,
+        "runtime": {"kind": runtime_kind, "label": runtime_label, "uses_flatpak": config.uses_flatpak()},
         "config_file": config.file,
         "flatpak_app": config.flatpak_app,
         "custom_command": bool(config.cmd_override),
         "blender_version": version,
         "blender_error": version_error,
-        "addon": {"installed": addon_present, "dir": str(config.addon_dir), "enabled": enabled},
+        "addon": {
+            "installed": addon_present,
+            "dir": str(addon_dir) if addon_dir else None,
+            "addons_dir": str(addons_dir) if addons_dir else None,
+            "source": path_source,
+            "detection_error": path_error,
+            "enabled": enabled,
+        },
         "live": {
             "reachable": probe is not None,
             "discovery_present": info is not None,

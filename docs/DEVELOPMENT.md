@@ -32,13 +32,14 @@ src/blender_mcp/
   http.py           Streamable HTTP, bearer middleware, Host/Origin checks
   bridge.py         loopback JSON-line client, live discovery/probe
   backends.py       auto/live/headless resolution, managed headless session, runtime staging
-  operations.py     typed operations, PNG/output verification, subprocess helper
+  operations.py     typed operations, PNG/output verification, subprocess helper, live background worker
   paths.py          home/Flatpak visibility and render/export/save path rules
-  install.py        add-on installer + headless preference enable
+  blender_paths.py  asks the selected Blender for its user scripts/add-ons directory (cached)
+  install.py        add-on installer + preference enable
   doctor.py         diagnostics
   files.py          atomic writes, 0600 token files
   addon/blender_mcp_bridge/{__init__.py, server.py, actions.py}
-  addon/headless_main.py
+  addon/headless_main.py, addon/worker_main.py
 tests/unit/         fast tests with fake TCP/HTTP servers; no Flatpak needed
 tests/integration/  real Flatpak Blender tests (headless + live GUI)
 scripts/            checkpoint.py, build-dist.sh, clean-install-check.sh
@@ -63,6 +64,64 @@ config/scripts with `BLENDER_USER_CONFIG`, `BLENDER_USER_SCRIPTS`, and
 `BLENDER_MCP_ADDONS_DIR`, so it does not touch your real Blender preferences or
 add-ons. It opens a Blender GUI window for that throwaway profile and closes it
 afterwards.
+
+## Runtime selection (Flatpak or native)
+
+`BLENDER_MCP_RUNTIME` (`--runtime` on `serve`, `doctor`, `install-bridge`) selects how
+Blender is launched:
+
+| Setting | Behaviour |
+|---|---|
+| `auto` (default) | Use Flatpak `org.blender.Blender` (`flatpak info` must succeed); otherwise search `PATH` for `blender`. |
+| `flatpak` | Force `flatpak run --command=blender <app>`; fails with `app_not_found` if missing. |
+| `native` | Force native `blender` on `PATH`; fails with `app_not_found` if missing. |
+| `BLENDER_MCP_BLENDER_CMD` set | Highest priority: its words become the command prefix; `uses_flatpak()` is false. |
+
+Flatpak-only rules (`--env=` flags, `path_not_visible_to_flatpak`, `flatpak ps`
+detection) apply only when `uses_flatpak()` is true. The live add-on works the
+same in both runtimes; its installation location is discovered dynamically (below).
+
+## Add-on path detection
+
+`addons_dir` is no longer hardcoded to Blender 5.3. When `BLENDER_MCP_ADDONS_DIR`
+is not set, `blender_paths.py` starts the selected Blender with
+`-b --python-exit-code 1 --python-expr ...` and prints a JSON marker containing
+`bpy.utils.user_resource('SCRIPTS')` and `bpy.app.version_string`. The add-ons
+directory is `<scripts>/addons`; this works for Flatpak
+(`~/.var/app/org.blender.Blender/config/blender/5.3/scripts/addons`), native
+(`~/.config/blender/5.3/scripts/addons`), and other versions. The result is
+cached in `~/.config/blender-mcp/blender_paths.json` and used as a fallback if
+Blender cannot start. `install-bridge` and `doctor` both use this resolver;
+`BLENDER_MCP_ADDONS_DIR` remains an explicit escape hatch. The Flatpak and
+native GUI share the same bridge files and token; the installer passes
+`BLENDER_USER_SCRIPTS=<scripts>` to the selected Blender for the enable step.
+
+## Background worker for live render/export
+
+Live renders/exports must not block Blender's main thread, but `bpy` work cannot
+be moved to a Python thread. Approach:
+
+1. The main-thread bridge action `file.snapshot` validates/applies any render
+   settings (marking the live scene dirty), then writes a temporary copy with
+   `bpy.ops.wm.save_as_mainfile(copy=True)` (does not change the open file) and
+   returns the selected object names. The snapshot co-locates with the saved
+   `.blend` when its directory is writable so relative asset paths keep working;
+   otherwise it goes to `<config>/worker/`.
+2. The MCP host writes a job JSON and runs a separate
+   `blender -b --factory-startup <snapshot.blend> --python worker_main.py -- <job>`
+   process. `--factory-startup` is essential: without it the worker would load
+   the bridge add-on from preferences, register a second bridge, overwrite
+   `live.json`, and delete it on exit.
+3. The worker reuses `BlenderActions` (mode `worker`) for `render.image` /
+   `export.scene`, re-selects the live selection for `selected_only=true`, and
+   writes a result JSON. The host waits with the tool timeout, verifies the
+   PNG/file, and cleans up snapshot/job/result files in a `finally` block.
+4. The live result carries `background_worker: true`, `execution:
+   "background_worker"`, and `snapshot_used: true`. The integration test starts
+   a live render in a thread and calls `blender_get_state` repeatedly while it
+   runs; every call must answer in under 1 second on the live backend.
+
+Headless mode still renders/exports synchronously inside the managed process.
 
 ## How the bridge works
 
@@ -106,13 +165,14 @@ afterwards.
 | Variable | Default | Purpose |
 |---|---|---|
 | `BLENDER_MCP_BACKEND` | `auto` | `auto`, `live`, or `headless`; when set to live/headless, `"auto"` follows it. |
+| `BLENDER_MCP_RUNTIME` | `auto` | `auto`, `flatpak`, or `native`. |
 | `BLENDER_MCP_FILE` | unset | `.blend` file opened when the headless session starts lazily. |
 | `BLENDER_MCP_FLATPAK_APP` | `org.blender.Blender` | Flatpak app id. |
-| `BLENDER_MCP_BLENDER_CMD` | unset | Command prefix replacing `flatpak run --command=blender <app>` (e.g. a custom Blender binary). |
+| `BLENDER_MCP_BLENDER_CMD` | unset | Highest-priority command prefix replacing both Flatpak and native discovery (e.g. `/opt/blender`). |
 | `BLENDER_MCP_TIMEOUT` | `30` | Bridge request timeout in seconds. |
 | `BLENDER_MCP_HTTP_TOKEN` | unset | HTTP bearer token (≥16 chars); overrides the generated token file. |
 | `BLENDER_MCP_CONFIG_DIR` | `~/.config/blender-mcp` | Config/token/runtime dir; must be under `$HOME` for Flatpak. |
-| `BLENDER_MCP_ADDONS_DIR` | `~/.var/app/org.blender.Blender/config/blender/5.3/scripts/addons` | Where `install-bridge` copies the add-on. |
+| `BLENDER_MCP_ADDONS_DIR` | detected from Blender | Override where `install-bridge` copies the add-on and `doctor` looks for it. |
 | `BLENDER_USER_CONFIG`, `BLENDER_USER_SCRIPTS`, `BLENDER_USER_EXTENSIONS` | unset | If set in the host environment, passed through to Flatpak Blender; used for isolated test profiles. |
 
 ## Installer details
@@ -189,12 +249,14 @@ tests, ruff, and the check-only gate on pushes and pull requests.
 
 ## Known limitations
 
-- Tested only with Blender 5.3.0 Flatpak on Linux/Wayland/X11. Add-on install
-  path is version-specific (`config/blender/5.3/scripts/addons`); use
-  `BLENDER_MCP_ADDONS_DIR` for other versions.
-- A live render or export blocks Blender's main thread and therefore the UI
-  until it finishes (the bridge processes one request at a time on the main
-  thread).
+- Tested with Blender 5.3.0 Flatpak and native Linux build. Add-on paths are
+  detected at runtime, so other Blender versions/install layouts should work as
+  long as Blender can start and report `bpy.utils.user_resource('SCRIPTS')`.
+- Live render/export workers use a second Blender process, so memory/GPU usage is
+  higher while a job runs. A read-only source folder forces the snapshot into
+  the server config directory, where relative asset paths may resolve
+  differently. If a worker times out it is terminated and the snapshot/job
+  files are removed.
 - `blender_execute_python` marks the file dirty conservatively even if the code
   only read data, so opening another file afterwards needs a save or
   `discard_unsaved=true`.

@@ -42,8 +42,8 @@ pyproject.toml, manifest.json, server.py, .mcpbignore   # package, MCPB bundle, 
 src/blender_mcp/
   cli.py, config.py, server.py, http.py, errors.py
   bridge.py, backends.py, operations.py, paths.py, files.py
-  install.py, doctor.py
-  addon/headless_main.py
+  blender_paths.py, install.py, doctor.py
+  addon/headless_main.py, addon/worker_main.py
   addon/blender_mcp_bridge/__init__.py, server.py, actions.py
 tests/unit/, tests/integration/
 scripts/checkpoint.py, build-dist.sh, clean-install-check.sh
@@ -149,3 +149,5 @@ prints the manual Preferences step plus restart.
 | D3 | Render engine names in headless mode. | `BLENDER_EEVEE`, `CYCLES`, `BLENDER_WORKBENCH` all render under Flatpak in background mode. Cycles (4 samples) and Workbench are fast; first EEVEE render compiles shaders (~19 s on the test machine). |
 | D4 | Add-on packaging: legacy `scripts/addons` package vs extension. | Legacy user add-on package installed under `config/blender/5.3/scripts/addons`; auto-enable via `bpy.ops.preferences.addon_enable` verified in an isolated profile. |
 | D5 | Reliable unsaved-change detection. | Bridge tracks its own dirty flag plus `bpy.data.is_dirty`; `file.open` and headless restarts refuse dirty state unless `discard_unsaved=true`. |
+| D6 | Flatpak and native runtimes (CR-1). | RuntimeChoice resolves custom command > Flatpak (auto) > native `blender` on PATH. `uses_flatpak()` gates Flatpak `--env` flags and path restrictions. Add-ons directory is discovered by asking the selected Blender (`blender_paths.py`), cached in `blender_paths.json`; `BLENDER_MCP_ADDONS_DIR` overrides. Native Blender 5.3 live + headless verified. |
+| D7 | Non-blocking live render/export (CR-1). | Main-thread `file.snapshot` applies render settings and writes a temporary copy (`save_as_mainfile(copy=True)`), preserving dirty state and selection names. Host runs a separate `blender -b --factory-startup snapshot.blend --python worker_main.py` job, waits with timeout, verifies output, and cleans up. `--factory-startup` prevents the worker from loading the bridge add-on (which would overwrite/delete `live.json`). Integration test proves bridge calls stay <1 s while a live render runs. |

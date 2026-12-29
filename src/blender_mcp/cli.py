@@ -9,7 +9,7 @@ import sys
 from collections.abc import Sequence
 
 from . import __version__
-from .config import BACKENDS, Config
+from .config import BACKENDS, RUNTIMES, Config
 from .doctor import run_doctor
 from .errors import BlenderMcpError
 from .http import run_http_server
@@ -20,7 +20,7 @@ from .server import create_server
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="blender-mcp",
-        description="MCP server for Blender 5.3 (Flatpak): typed tools, Python fallback, headless and live add-on bridges.",
+        description="MCP server for Blender 5.3 (Flatpak or native): typed tools, Python fallback, headless and live add-on bridges.",
     )
     parser.add_argument("--version", action="version", version=f"blender-mcp {__version__}")
     sub = parser.add_subparsers(dest="command")
@@ -34,13 +34,16 @@ def build_parser() -> argparse.ArgumentParser:
     serve.add_argument("--allowed-origin", action="append", default=[], help="Allowed Origin header for HTTP (repeatable).")
     serve.add_argument("--token-file", help="Read the HTTP bearer token from this file (mode 0600).")
     serve.add_argument("--backend", choices=BACKENDS, help="Override BLENDER_MCP_BACKEND for this run.")
+    serve.add_argument("--runtime", choices=RUNTIMES, help="Override BLENDER_MCP_RUNTIME for this run (auto, flatpak, native).")
     serve.add_argument("--file", help="Override BLENDER_MCP_FILE for this run.")
 
     install = sub.add_parser("install-bridge", help="Install the live add-on and enable it when Blender is not running.")
+    install.add_argument("--runtime", choices=RUNTIMES, help="Override BLENDER_MCP_RUNTIME for this run (auto, flatpak, native).")
     install.add_argument("--no-enable", action="store_true", help="Copy files only; do not change Blender preferences.")
     install.add_argument("--json", action="store_true", help="Print the result as JSON.")
 
-    doctor = sub.add_parser("doctor", help="Check Flatpak Blender, tokens, add-on state, and bridge reachability.")
+    doctor = sub.add_parser("doctor", help="Check Blender (Flatpak or native), tokens, add-on state, and bridge reachability.")
+    doctor.add_argument("--runtime", choices=RUNTIMES, help="Override BLENDER_MCP_RUNTIME for this run.")
     doctor.add_argument("--json", action="store_true", help="Print the report as JSON.")
     return parser
 
@@ -48,6 +51,8 @@ def build_parser() -> argparse.ArgumentParser:
 def _run_serve(args: argparse.Namespace) -> int:
     if args.backend:
         os.environ["BLENDER_MCP_BACKEND"] = args.backend
+    if args.runtime:
+        os.environ["BLENDER_MCP_RUNTIME"] = args.runtime
     if args.file:
         os.environ["BLENDER_MCP_FILE"] = args.file
     config = Config.from_env()
@@ -69,10 +74,13 @@ def _run_serve(args: argparse.Namespace) -> int:
 
 
 def _run_install(args: argparse.Namespace) -> int:
+    if args.runtime:
+        os.environ["BLENDER_MCP_RUNTIME"] = args.runtime
     result = install_bridge(Config.from_env(), enable=not args.no_enable)
     if args.json:
         print(json.dumps(result, indent=2, ensure_ascii=False))
         return 0
+    print(f"Runtime: {result.get('runtime', 'unknown')}")
     print(f"Add-on installed: {result['addon_dir']}")
     if result["backup_path"]:
         print(f"Backup of previous add-on: {result['backup_path']}")
@@ -88,6 +96,8 @@ def _run_install(args: argparse.Namespace) -> int:
 
 
 def _run_doctor(args: argparse.Namespace) -> int:
+    if args.runtime:
+        os.environ["BLENDER_MCP_RUNTIME"] = args.runtime
     report = run_doctor(Config.from_env())
     if args.json:
         print(json.dumps(report, indent=2, ensure_ascii=False))
@@ -96,6 +106,7 @@ def _run_doctor(args: argparse.Namespace) -> int:
         print(f"Blender: {report['blender_version'] or 'not available'}")
         if report.get("blender_error"):
             print(f"  error: {report['blender_error']}")
+        print(f"Runtime: {report.get('runtime', {}).get('label', 'unknown')}")
         print(f"Config dir: {report['config_dir']}")
         print(f"Live bridge: {'reachable' if report['live']['reachable'] else 'not reachable'}")
         if report["live"].get("filepath"):

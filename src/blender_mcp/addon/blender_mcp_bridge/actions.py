@@ -260,6 +260,7 @@ class BlenderActions:
             "state": self._state,
             "file.open": self._file_open,
             "file.save": self._file_save,
+            "file.snapshot": self._file_snapshot,
             "scene.list": self._scene_list,
             "scene.create": self._scene_create,
             "scene.set": self._scene_set,
@@ -321,6 +322,29 @@ class BlenderActions:
             raise ActionError("file_open_failed", f"Blender did not finish opening {path}: {sorted(result)}")
         self._dirty = False
         return self._state({})
+
+    def _file_snapshot(self, params: dict) -> dict:
+        path = _resolve_output_path(str(params.get("path", "")), suffix=".blend", label="path")
+        scene = _scene()
+        render_settings = params.get("render_settings")
+        if render_settings is not None:
+            if not isinstance(render_settings, dict):
+                raise ActionError("invalid_params", "render_settings must be an object")
+            if render_settings:
+                self._apply_render_settings(scene, render_settings)
+                self._mark_dirty()
+        was_dirty = self._is_dirty()
+        try:
+            result = bpy.ops.wm.save_as_mainfile(filepath=path, copy=True)
+        except RuntimeError as exc:
+            raise ActionError("snapshot_failed", f"Blender could not create a snapshot: {exc}") from exc
+        if "FINISHED" not in result or not os.path.isfile(path):
+            raise ActionError("snapshot_failed", f"Blender did not create the snapshot {path}")
+        if was_dirty:
+            # copy=True must not make the live session look clean.
+            self._dirty = True
+        selected = [obj.name for obj in scene.objects if obj.select_get()]
+        return {"snapshot_path": path, "size_bytes": os.path.getsize(path), "selected_objects": selected}
 
     def _file_save(self, params: dict) -> dict:
         raw_path = params.get("path")
@@ -662,9 +686,7 @@ class BlenderActions:
         return {"object": obj.name, "material": material.name, "slot": 0}
 
     # --- render and export ---------------------------------------------------
-    def _render_image(self, params: dict) -> dict:
-        output = _resolve_output_path(str(params.get("output_path", "")), suffix=".png", label="output_path")
-        scene = _scene()
+    def _apply_render_settings(self, scene, params: dict) -> dict:
         engine_param = params.get("engine")
         engine = None
         if engine_param is not None:
@@ -708,6 +730,16 @@ class BlenderActions:
                 scene.eevee.taa_render_samples = int(samples)
             else:
                 sample_note = "samples is not configurable for BLENDER_WORKBENCH"
+        return {
+            "engine": active_engine,
+            "samples": int(samples) if samples is not None and active_engine != "BLENDER_WORKBENCH" else None,
+            "sample_note": sample_note,
+        }
+
+    def _render_image(self, params: dict) -> dict:
+        output = _resolve_output_path(str(params.get("output_path", "")), suffix=".png", label="output_path")
+        scene = _scene()
+        settings = self._apply_render_settings(scene, params)
         if scene.camera is None:
             raise ActionError("no_camera", "The active scene has no camera; add one or pass camera=<name>.")
         scene.render.image_settings.file_format = "PNG"
@@ -724,11 +756,11 @@ class BlenderActions:
         percentage = float(scene.render.resolution_percentage) / 100.0
         return {
             "output_path": output,
-            "engine": active_engine,
+            "engine": settings["engine"],
             "width": int(round(scene.render.resolution_x * percentage)),
             "height": int(round(scene.render.resolution_y * percentage)),
-            "samples": int(samples) if samples is not None and active_engine != "BLENDER_WORKBENCH" else None,
-            "sample_note": sample_note,
+            "samples": settings["samples"],
+            "sample_note": settings["sample_note"],
             "camera": scene.camera.name,
             "elapsed_seconds": elapsed,
             "file_size_bytes": os.path.getsize(output),

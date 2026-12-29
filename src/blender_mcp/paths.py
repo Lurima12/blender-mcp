@@ -11,8 +11,8 @@ EXPORT_EXTENSIONS = {"glb": ".glb", "gltf": ".gltf", "fbx": ".fbx", "obj": ".obj
 
 
 def require_visible_to_flatpak(path: Path, config: Config, *, label: str = "path") -> None:
-    """Flatpak Blender sees $HOME (host) but not host /tmp; catch mistakes early."""
-    if config.cmd_override:
+    """Flatpak Blender sees $HOME (host) but not host /tmp; native/custom Blender is unrestricted."""
+    if not config.uses_flatpak():
         return
     home = Path.home().resolve()
     resolved = path.expanduser().resolve()
@@ -20,7 +20,7 @@ def require_visible_to_flatpak(path: Path, config: Config, *, label: str = "path
         raise BlenderMcpError(
             "path_not_visible_to_flatpak",
             f"{label} must be inside your home directory for Flatpak Blender: {resolved}",
-            hint="Move the file under $HOME, or set BLENDER_MCP_BLENDER_CMD to a non-Flatpak Blender binary.",
+            hint="Move the file under $HOME, or use a native Blender (BLENDER_MCP_RUNTIME=native / BLENDER_MCP_BLENDER_CMD).",
         )
 
 

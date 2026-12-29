@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from .backends import addon_sources, stage_runtime
+from .blender_paths import resolve_addons_dir
 from .config import Config
 from .errors import BlenderMcpError
 from .files import atomic_write_text, ensure_dir, ensure_token
@@ -27,7 +28,7 @@ NEXT_STEP_MANUAL = "Start Blender, open Edit > Preferences > Add-ons, enable 'Bl
 
 
 def _blender_running(config: Config) -> bool:
-    if config.cmd_override:
+    if not config.uses_flatpak():
         proc = subprocess.run(["pgrep", "-x", "blender"], capture_output=True, text=True, check=False)
         return proc.returncode == 0
     if not shutil.which("flatpak"):
@@ -46,7 +47,7 @@ def _blender_running(config: Config) -> bool:
     return config.flatpak_app in apps
 
 
-def _enable_via_blender(config: Config) -> None:
+def _enable_via_blender(config: Config, addons_dir: Path) -> None:
     code = (
         "import bpy; "
         f"bpy.ops.preferences.addon_enable(module='{ADDON_MODULE}'); "
@@ -54,7 +55,7 @@ def _enable_via_blender(config: Config) -> None:
         "bpy.ops.wm.save_userpref()"
     )
     extra_env = config.bridge_extra_env()
-    extra_env.setdefault("BLENDER_USER_SCRIPTS", str(config.addons_dir.parent))
+    extra_env.setdefault("BLENDER_USER_SCRIPTS", str(addons_dir.parent))
     cmd, env = config.build_command(
         ["-b", "--python-exit-code", "1", "--python-expr", code],
         extra_env=extra_env,
@@ -77,7 +78,9 @@ def install_bridge(config: Config, *, enable: bool = True) -> dict[str, Any]:
     token = ensure_token(config.live_token_path)  # noqa: F841 (must exist with mode 0600)
 
     sources = addon_sources()
-    dest = config.addon_dir
+    addons_dir = resolve_addons_dir(config)
+    assert addons_dir is not None  # required=True above
+    dest = addons_dir / ADDON_MODULE
     existing: dict[str, str] = {}
     if dest.is_dir():
         for path in sorted(dest.rglob("*")):
@@ -100,7 +103,7 @@ def install_bridge(config: Config, *, enable: bool = True) -> dict[str, Any]:
         backup_path = backup_root
         shutil.rmtree(dest)
     if not same:
-        ensure_dir(config.addons_dir, 0o755)
+        addons_dir.mkdir(parents=True, exist_ok=True)
         for relative, text in sources.items():
             atomic_write_text(dest / relative, text, mode=0o644)
 
@@ -114,13 +117,15 @@ def install_bridge(config: Config, *, enable: bool = True) -> dict[str, Any]:
         skipped_reason = "blender_running"
         next_step = NEXT_STEP_RUNNING
     else:
-        _enable_via_blender(config)
+        _enable_via_blender(config, addons_dir)
         enabled = True
         next_step = NEXT_STEP_ENABLED
 
     return {
         "ok": True,
+        "runtime": config.runtime_label(),
         "addon_module": ADDON_MODULE,
+        "addons_dir": str(addons_dir),
         "addon_dir": str(dest),
         "addon_files_written": 0 if same else len(sources),
         "addon_already_current": same,
