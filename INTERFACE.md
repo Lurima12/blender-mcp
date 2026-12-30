@@ -16,7 +16,8 @@ as v0.2.0. Facts marked **verified** were observed on the owner's machine.
 - **CR-3 (owner, 2026-12-30):** complete the 2026-12-30 backlog — B-1 relative
   asset remap + synchronous live fallback, B-2 broader undo/redo coverage, B-3
   multiple live Blender discovery/selection, B-4 `read_only` Python flag, B-6
-  worker timeout cleanup. B-5 (Blender 4.x) remains open. Released as v0.4.0.
+  worker timeout cleanup. B-5 (Blender 4.x) is deferred by the owner
+  (2026-12-30). Released as v0.4.0.
 
 ## Audience and goal
 

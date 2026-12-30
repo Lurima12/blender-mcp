@@ -7,6 +7,10 @@ SemVer and documentation/checkpoint entries use ISO dates.
 ## [Unreleased]
 
 ### Documentation
+- 2026-12-30: Owner deferred B-5 (Blender 4.x compatibility) until further
+  notice; status updated to deferred in PROGRESS (STATE, milestone M6, K8,
+  known issues, backlog), docs/DEVELOPMENT, INTERFACE, ARCHITECTURE, and README.
+  No code changes; Blender 5.3 remains the supported version.
 - 2026-12-29: Recorded the remaining limitations and the 2026-12-30 backlog
   (B-1 worker snapshots/read-only paths, B-2 undo/redo coverage, B-3 multiple
   live Blenders, B-4 python dirty flag, B-5 Blender 4.x, B-6 worker

@@ -2,11 +2,11 @@
 
 ```
 STATE
-milestone:      v0.4.0 shipped (B-1–B-4, B-6 done; B-5 open)  updated: 2026-12-30  by: agent
+milestone:      v0.4.0 shipped (B-1–B-4, B-6 done; B-5 deferred)  updated: 2026-12-30  by: agent
 done:           relative_remap + main_thread fallback; undo/redo add/delete/update/material; multi-live discovery + selector; read_only Python; timeout cleanup test; 18 tests; clean uvx/pipx; release v0.4.0; CI green
 in flight:      none
-next:           B-5 (Blender 4.x) only — needs a Blender 4.x build; other limits documented (two-window live GUI test, worker cost, undo scope)
-blocked by:     B-5 needs a Blender 4.x build to test
+next:           none — no active backlog; B-5 (Blender 4.x) postponed by owner on 2026-12-30 (revisit only when requested)
+blocked by:     none
 ```
 
 ## Summary
@@ -26,7 +26,7 @@ GitHub repository `Lurima12/blender-mcp`.
 | M3 | `.mcpb`, README/docs, issue templates, CI, clean-install + release verification | done 2026-12-29 (`checkpoint-v0.1.0`; [release v0.1.0](https://github.com/Lurima12/blender-mcp/releases/tag/v0.1.0)) |
 | M4 | v0.2.0: Flatpak + native runtime, dynamic add-on path, background live worker | done 2026-12-29 (`checkpoint-v0.2.0`; [release v0.2.0](https://github.com/Lurima12/blender-mcp/releases/tag/v0.2.0)) |
 | M5 | v0.3.0: live undo steps, backup snapshots, headless session isolation, save dirty fix | done 2026-12-29 (`checkpoint-v0.3.0`; [release v0.3.0](https://github.com/Lurima12/blender-mcp/releases/tag/v0.3.0)) |
-| M6 | v0.4.0: B-1 relative-remap + main_thread fallback, B-2 undo/redo coverage, B-3 multi live window, B-4 read_only Python, B-6 timeout cleanup test | done 2026-12-30 (`checkpoint-v0.4.0`; [release v0.4.0](https://github.com/Lurima12/blender-mcp/releases/tag/v0.4.0)); **B-5 Blender 4.x still open** |
+| M6 | v0.4.0: B-1 relative-remap + main_thread fallback, B-2 undo/redo coverage, B-3 multi live window, B-4 read_only Python, B-6 timeout cleanup test | done 2026-12-30 (`checkpoint-v0.4.0`; [release v0.4.0](https://github.com/Lurima12/blender-mcp/releases/tag/v0.4.0)); **B-5 Blender 4.x deferred by owner (2026-12-30)** |
 
 ## Key decisions
 
@@ -39,6 +39,7 @@ GitHub repository `Lurima12/blender-mcp`.
 | K5 | `auto` backend: live when reachable, otherwise headless. | Owner, 2026-12-29 |
 | K6 | Tightened docs + checkpoint rule at every milestone and around risky operations. | Owner, 2026-12-29 |
 | K7 | Test files live under `~/.cache/blender-mcp-tests/` instead of `/tmp`, because Flatpak apps cannot see host `/tmp`. | Agent, 2026-12-29 |
+| K8 | B-5 (Blender 4.x compatibility) is postponed; Blender 5.3 remains the supported/tested version for now. Reopen only when the owner asks. | Owner, 2026-12-30 |
 
 ## File map
 
@@ -110,7 +111,9 @@ None blocking. Future decisions `D1..D4` are tracked in `ARCHITECTURE.md`.
 
 ## Known issues (0.4.0)
 
-- **B-5 open:** Blender 4.x is unverified; only 5.3.0 Flatpak/native tested.
+- **B-5 deferred (owner, 2026-12-30):** Blender 4.x compatibility is postponed
+  until further notice; only 5.3.0 Flatpak/native are tested and documented as
+  the supported version.
 - Two-window live Blender selection (`live-<pid>.json` + `BLENDER_MCP_LIVE_FILE`)
   is unit-tested, not live-GUI-tested with two windows.
 - Background render/export uses a second Blender process (extra RAM/GPU);
@@ -121,10 +124,11 @@ None blocking. Future decisions `D1..D4` are tracked in `ARCHITECTURE.md`.
   fully represented. `read_only=true` Python skips dirty/undo; default remains
   conservative.
 
-## Backlog — 2026-12-30 (B-1–B-4, B-6 completed; B-5 open)
+## Backlog — 2026-12-30 (B-1–B-4, B-6 completed; B-5 deferred)
 
 B-1, B-2, B-3, B-4, and B-6 were implemented and verified on 2026-12-30; B-5
-(Blender 4.x compatibility) remains open. Details are kept as design notes in
+(Blender 4.x compatibility) is **deferred by owner decision on 2026-12-30**
+(K8) and is not active work. Details are kept as design notes in
 `docs/DEVELOPMENT.md#backlog-completed-on-2026-12-30-v040`.
 
 | ID | Limitation to fix | Approach / files | Done when |
@@ -133,7 +137,7 @@ B-1, B-2, B-3, B-4, and B-6 were implemented and verified on 2026-12-30; B-5
 | B-2 | Undo/redo coverage is only tested for object add; other operations and ordering unverified. | Add live integration coverage for undo/redo of object update/delete, material create/assign, scene create, render settings, and Python step; verify one step per call and Ctrl+Z order; fix any operator that needs different context. Files: `actions.py`, tests, docs. | Automated live test exercises each mutating tool with undo (and redo where supported) and the bridge stays alive. |
 | B-3 | Live discovery is one `live.json` per config dir. | Extend live add-on discovery to multiple Blender GUI instances (per-pid/port discovery files or registry with filepath selector) or explicit selection error; keep token in `live.token` with mode 0600. Files: addon `__init__.py`, `bridge.py`, `backends.py`, tests, docs. | Two live Blender GUIs sharing one config dir are both discoverable/selectable, or addressed by an explicit documented selector without racing. |
 | B-4 | `blender_execute_python` conservatively marks the file dirty even for read-only code. | Add an optional explicit parameter (for example `mark_dirty: bool | None` or `read_only: bool = false`) while keeping the safe default; update tool schema/docs/tests. Files: `actions.py`, `server.py`, `docs/TOOLS.md`. | A read-only call can leave the dirty flag unchanged when explicitly declared; default stays conservative; tests cover both. |
-| B-5 | Only Blender 5.3 is verified. | Test dynamic path detection, add-on enable, headless bridge, and live bridge on current Blender 4.2 LTS/4.5 if available; adapt any API differences (e.g. `undo_push`, geometry ops, preview settings). Files: `config.py`, `blender_paths.py`, add-on, tests, docs. | At least one 4.x version passes the headless and live integration suites, or exact incompatibilities are documented. |
+| B-5 (deferred 2026-12-30) | Only Blender 5.3 is verified. | Test dynamic path detection, add-on enable, headless bridge, and live bridge on current Blender 4.2 LTS/4.5 if available; adapt any API differences (e.g. `undo_push`, geometry ops, preview settings). Files: `config.py`, `blender_paths.py`, add-on, tests, docs. | At least one 4.x version passes the headless and live integration suites, or exact incompatibilities are documented. |
 | B-6 | Worker timeout/crash cleanup not covered by tests. | Add a unit/integration test that forces a worker timeout or crash and verifies the child process is stopped and `.mcp-snapshot-*.blend`, job, and result files are removed; verify the live bridge stays alive. Files: `operations.py`, tests. | Timeout/crash test passes with no leftover temp files or worker processes and live bridge still answers state. |
 
 ## Measurements

@@ -54,7 +54,8 @@ Things you can ask your assistant:
     flatpak install flathub org.blender.Blender
     flatpak run --command=blender org.blender.Blender --version
     ```
-    Tested with Blender 5.3.0.
+    Tested with Blender 5.3.0. Compatibility with Blender 4.x is deferred for
+    now (untested); 5.3 is the supported version.
   - **Native build**, with `blender` on your `PATH` (or any executable via
     `BLENDER_MCP_BLENDER_CMD=/full/path/to/blender`).
   - If **both** are installed, `auto` uses the Flatpak app. Force native with

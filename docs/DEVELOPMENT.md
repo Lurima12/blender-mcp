@@ -302,8 +302,9 @@ tests, ruff, and the check-only gate on pushes and pull requests.
 
 ## Backlog completed on 2026-12-30 (v0.4.0)
 
-The 2026-12-30 backlog (CR-3) is complete except B-5. Tasks are kept as design
-notes; current shipped behavior is v0.4.0. Task IDs match `PROGRESS.md`.
+The 2026-12-30 backlog (CR-3) is complete except B-5, which the owner deferred
+on 2026-12-30 (K8) and is not active work. Tasks are kept as design notes;
+current shipped behavior is v0.4.0. Task IDs match `PROGRESS.md`.
 
 ### B-1 — Worker snapshots, read-only folders, resource cost (done)
 
@@ -348,13 +349,15 @@ notes; current shipped behavior is v0.4.0. Task IDs match `PROGRESS.md`.
   stays clean after `read_only=true` and becomes dirty with default code; live
   test asserts the same in live mode. Schema/README/TOOLS updated.
 
-### B-5 — Blender 4.x compatibility (open)
+### B-5 — Blender 4.x compatibility (deferred 2026-12-30)
 
+- **Status:** postponed by the owner on 2026-12-30 (PROGRESS K8). Not active
+  work; reopen only when the owner asks.
 - Still unverified: no Blender 4.x build was tested. Dynamic add-on path
   detection and runtime selection are version-agnostic, but action APIs
   (`undo_push`, exporter keywords, render properties) are only tested on 5.3.0.
-  When a 4.2 LTS/4.5 build is available, run the suites with isolated profiles
-  and add shims or keep the 5.3 requirement. Long-term: package as a Blender
+  If reopened: run the suites with isolated profiles on a 4.2 LTS/4.5 build and
+  add shims or keep the 5.3 requirement. Long-term option: package as a Blender
   extension instead of legacy `scripts/addons`.
 
 ### B-6 — Worker timeout/crash cleanup tests (done)
@@ -368,7 +371,8 @@ notes; current shipped behavior is v0.4.0. Task IDs match `PROGRESS.md`.
 
 ## Remaining limitations after v0.4.0
 
-- Blender 4.x is unverified (B-5). Only Blender 5.3.0 Flatpak/native are tested.
+- Blender 4.x compatibility (B-5) is deferred by the owner (2026-12-30). Only
+  Blender 5.3.0 Flatpak/native are tested and supported for now.
 - Two-window live Blender selection is unit-tested, not live-GUI-tested with
   two windows. Workers use a second process (RAM/GPU); read-only relative asset
   remap was verified manually, not in an automated textured live render test.
