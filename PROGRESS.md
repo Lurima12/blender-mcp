@@ -24,6 +24,9 @@ GitHub repository `Lurima12/blender-mcp`.
 | M1 | Python package + MCP server (stdio, HTTP auth) + unit tests, no app bridge yet | done 2026-12-29 (`checkpoint-v0.1.0-rc.1`) |
 | M2 | Blender add-on/headless bridge + tools + real-app headless/live tests + installer/doctor | done 2026-12-29 (same checkpoint) |
 | M3 | `.mcpb`, README/docs, issue templates, CI, clean-install + release verification | done 2026-12-29 (`checkpoint-v0.1.0`; [release v0.1.0](https://github.com/Lurima12/blender-mcp/releases/tag/v0.1.0)) |
+| M4 | v0.2.0: Flatpak + native runtime, dynamic add-on path, background live worker | done 2026-12-29 (`checkpoint-v0.2.0`; [release v0.2.0](https://github.com/Lurima12/blender-mcp/releases/tag/v0.2.0)) |
+| M5 | v0.3.0: live undo steps, backup snapshots, headless session isolation, save dirty fix | done 2026-12-29 (`checkpoint-v0.3.0`; [release v0.3.0](https://github.com/Lurima12/blender-mcp/releases/tag/v0.3.0)) |
+| M6 | v0.4.0: B-1 relative-remap + main_thread fallback, B-2 undo/redo coverage, B-3 multi live window, B-4 read_only Python, B-6 timeout cleanup test | done 2026-12-30 (`checkpoint-v0.4.0`; [release v0.4.0](https://github.com/Lurima12/blender-mcp/releases/tag/v0.4.0)); **B-5 Blender 4.x still open** |
 
 ## Key decisions
 
