@@ -55,8 +55,8 @@ SemVer and documentation/checkpoint entries use ISO dates.
   passed on code commit `b3e1e1e`.
 
 ### Known limitations (0.4.0)
-- **B-5 open:** Blender 4.x is still unverified (only 5.3.0 Flatpak/native
-  tested). Dynamic path/runtime selection is version-agnostic, but action APIs
+- **B-5 (open at release; deferred by owner on 2026-12-30):** Blender 4.x is
+  still unverified (only 5.3.0 Flatpak/native tested). Dynamic path/runtime selection is version-agnostic, but action APIs
   and exporter keywords were only exercised on 5.3.
 - Multi-window live selection is unit-tested, not live-GUI-tested with two
   Blender windows. Background workers still use a second Blender process (extra
