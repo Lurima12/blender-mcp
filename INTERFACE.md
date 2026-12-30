@@ -13,6 +13,10 @@ as v0.2.0. Facts marked **verified** were observed on the owner's machine.
 - **CR-2 (owner, 2026-12-29, "Lanjut sampai beres"):** close Gelombang 2–3: live
   undo steps for typed edits/Python, backup snapshot tool, and per-session
   headless file isolation. Released as v0.3.0.
+- **CR-3 (owner, 2026-12-30):** complete the 2026-12-30 backlog — B-1 relative
+  asset remap + synchronous live fallback, B-2 broader undo/redo coverage, B-3
+  multiple live Blender discovery/selection, B-4 `read_only` Python flag, B-6
+  worker timeout cleanup. B-5 (Blender 4.x) remains open. Released as v0.4.0.
 
 ## Audience and goal
 
@@ -80,9 +84,9 @@ and omitted from the rows below.
 | `blender_list_materials` | — | Material names with base color, metallic, roughness, alpha. |
 | `blender_create_material` | `name`, `base_color=[0.8,0.8,0.8,1.0]`, `metallic=0.0`, `roughness=0.5`, `emission_color?`, `emission_strength=0.0`, `alpha=1.0` | Creates a Principled material and returns its summary. Colors use 0–1 RGBA tuples. |
 | `blender_assign_material` | `object_name`, `material_name` | Assigns a material to the object's first slot (creating one if needed). |
-| `blender_render_image` | `output_path`, `camera?`, `engine?`, `resolution_x?`, `resolution_y?`, `samples?`, `timeout_seconds=180` | Sets the supplied render fields, renders the active scene to `output_path`, returns path, engine, resolution, elapsed seconds. In live mode the render runs in a background Blender worker on a temporary snapshot (`background_worker: true`, `execution: "background_worker"`, `snapshot_used: true`) so the GUI and bridge stay responsive. |
-| `blender_export_scene` | `filepath`, `format="glb"`, `selected_only=False`, `apply_modifiers=True`, `timeout_seconds=120` | Exports via glTF/GLB, FBX, OBJ, or STL; returns path and format. Live mode uses the same snapshot + background worker (selection names are copied for `selected_only`). |
-| `blender_execute_python` | `code`, `timeout_seconds=30` | Runs Python fallback with `bpy`, `bmesh`, `mathutils`, `C` (context), `D` (data), captures stdout/stderr; an expression value or `result` variable is returned. |
+| `blender_render_image` | `output_path`, `camera?`, `engine?`, `resolution_x?`, `resolution_y?`, `samples?`, `timeout_seconds=180`, `execution="worker"\|"main_thread"` | Sets the supplied render fields, renders the active scene to `output_path`. Live default `worker` snapshots with `relative_remap=True` (relative assets survive read-only source folders) and renders in a background `--factory-startup` worker (`background_worker: true`, `execution: "background_worker"`, `snapshot_used: true`), keeping UI/bridge responsive. `execution="main_thread"` renders synchronously in the live GUI (`execution: "main_thread"`). |
+| `blender_export_scene` | `filepath`, `format="glb"`, `selected_only=False`, `apply_modifiers=True`, `timeout_seconds=120`, `execution="worker"\|"main_thread"` | Exports via glTF/GLB, FBX, OBJ, or STL. Live `worker` uses the same relative-remapped snapshot + background worker (selection names copied for `selected_only`), with timeout/crash cleanup; `execution="main_thread"` runs synchronously in the live GUI. |
+| `blender_execute_python` | `code`, `timeout_seconds=30`, `read_only=false` | Runs Python fallback with `bpy`, `bmesh`, `mathutils`, `C` (context), `D` (data), captures stdout/stderr; an expression value or `result` variable is returned, plus `read_only`. Non-empty code marks dirty + pushes a live undo step unless `read_only=true`. |
 
 Blender object names are used as identifiers; missing names return
 `object_not_found`. Output paths may be absolute or `~`-relative; relative paths
@@ -98,7 +102,7 @@ Entry point: `blender-mcp` (also `python -m blender_mcp`).
 | Command | Behavior |
 |---|---|
 | `blender-mcp` / `blender-mcp serve` | MCP server over stdio (diagnostics to stderr only). |
-| `blender-mcp serve --transport http [--host 127.0.0.1] [--port 8766]` | Streamable HTTP at `/mcp`, bearer auth required. Non-loopback hosts need `--allow-remote` and `--allowed-host`. |
+| `blender-mcp serve [--live-file PATH] [--runtime ...] [--transport http ...]` | Streamable HTTP at `/mcp`, bearer auth required. Non-loopback hosts need `--allow-remote` and `--allowed-host`. `--live-file` selects one live Blender window when several share a config dir. |
 | `blender-mcp install-bridge [--runtime auto\|flatpak\|native] [--no-enable]` | Detects the add-ons directory from the selected Blender (Flatpak or native), copies the add-on (backup on conflict), creates the live token, and enables the add-on through Blender when no Blender GUI is running; when one is running it prints the manual enable/restart step. |
 | `blender-mcp doctor [--json] [--runtime ...]` | Reports runtime (Flatpak/native), version, detected add-on dir + enabled state, live reachability, token permissions. |
 
@@ -109,6 +113,7 @@ HTTP token source order: `--token-file` > `BLENDER_MCP_HTTP_TOKEN` >
 |---|---|
 | `BLENDER_MCP_BACKEND` | Default backend: `auto`, `live`, `headless`. |
 | `BLENDER_MCP_FILE` | `.blend` file opened by the headless session when started lazily. |
+| `BLENDER_MCP_LIVE_FILE` | Select the live Blender window whose open file matches this path when several answer. |
 | `BLENDER_MCP_RUNTIME` | `auto` (Flatpak if installed, else native `blender` on PATH), `flatpak`, or `native`. |
 | `BLENDER_MCP_ADDONS_DIR` | Override the detected add-ons directory. |
 | `BLENDER_MCP_FLATPAK_APP` | Flatpak app id (default `org.blender.Blender`). |
@@ -134,4 +139,7 @@ R9 documentation updates and checkpoint commits/tags; R10 Flatpak or native
 runtime auto-detection + dynamic add-on path (CR-1); R11 live render/export run
 in a background worker without blocking the GUI/bridge (CR-1); R12 live undo
 steps for typed edits/Python, backup snapshot tool, and per-session headless
-file isolation (CR-2).
+file isolation (CR-2); R13 relative-remapped worker snapshots + synchronous
+live fallback, broader live undo/redo tests, per-window live discovery with
+`BLENDER_MCP_LIVE_FILE`, `read_only` Python flag, and worker timeout cleanup
+(CR-3).

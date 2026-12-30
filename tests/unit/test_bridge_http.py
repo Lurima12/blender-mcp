@@ -14,7 +14,7 @@ import httpx2
 import pytest
 from mcp import Client
 
-from blender_mcp.bridge import BridgeClient, probe_live
+from blender_mcp.bridge import BridgeClient, probe_live, probe_live_instances, read_live_infos, select_live
 from blender_mcp.config import Config
 from blender_mcp.errors import BlenderMcpError
 from blender_mcp.files import atomic_write_json, atomic_write_text
@@ -139,6 +139,38 @@ def test_bridge_client_errors_and_probe_live(tmp_path, fake_bridge):
     with factory(service="other") as server:
         atomic_write_json(cfg.live_info_path, {"service": "blender-mcp", "mode": "live", "port": server.port, "pid": 1, "filepath": ""})
         assert probe_live(cfg) is None
+
+
+def test_multiple_live_sessions_discovery_and_selection(tmp_path, fake_bridge):
+    token, factory = fake_bridge
+    cfg = Config(config_dir=tmp_path / "cfg")
+    atomic_write_text(cfg.live_token_path, token + "\n", mode=0o600)
+    with factory() as first, factory() as second:
+        atomic_write_json(
+            cfg.config_dir / "live-201.json",
+            {"service": "blender-mcp", "mode": "live", "port": first.port, "pid": 201, "filepath": "/tmp/a.blend"},
+        )
+        atomic_write_json(
+            cfg.config_dir / "live-202.json",
+            {"service": "blender-mcp", "mode": "live", "port": second.port, "pid": 202, "filepath": "/tmp/b.blend"},
+        )
+        atomic_write_json(
+            cfg.live_info_path,
+            {"service": "blender-mcp", "mode": "live", "port": 1, "pid": 1, "filepath": "/tmp/legacy.blend"},
+        )
+        infos = read_live_infos(cfg)
+        assert {info.port for info in infos} == {first.port, second.port}
+        probes = probe_live_instances(cfg)
+        assert {probe.info.port for probe in probes} == {first.port, second.port}
+        with pytest.raises(BlenderMcpError) as excinfo:
+            select_live(cfg)
+        assert excinfo.value.code == "multiple_live_sessions"
+        assert set(excinfo.value.details["files"]) == {"/tmp/a.blend", "/tmp/b.blend"}
+        chosen = select_live(Config(config_dir=cfg.config_dir, live_file="/tmp/b.blend"))
+        assert chosen is not None and chosen.info.port == second.port
+        assert select_live(Config(config_dir=cfg.config_dir, live_file="/tmp/c.blend")) is None
+    assert probe_live_instances(cfg) == []
+    assert read_live_infos(cfg)[0].filepath == "/tmp/a.blend"
 
 
 def test_http_helpers(tmp_path, monkeypatch):

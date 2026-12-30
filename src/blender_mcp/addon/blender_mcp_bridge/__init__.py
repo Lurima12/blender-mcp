@@ -21,6 +21,7 @@ import bpy
 _server = None
 _actions = None
 _info_path = ""
+_legacy_info_path = ""
 _config_dir_path = ""
 
 
@@ -50,27 +51,32 @@ def _safe_filepath() -> str:
         return ""
 
 
-def _remove_own_info() -> None:
-    global _info_path
-    if not _info_path or not os.path.isfile(_info_path):
+def _remove_own_discovery(path: str) -> None:
+    if not path or not os.path.isfile(path):
         return
     try:
-        with open(_info_path, encoding="utf-8") as handle:
+        with open(path, encoding="utf-8") as handle:
             data = json.load(handle)
         if int(data.get("pid", -1)) == os.getpid():
-            os.unlink(_info_path)
+            os.unlink(path)
     except (OSError, ValueError, TypeError):
         pass
 
 
+def _remove_own_info() -> None:
+    _remove_own_discovery(_info_path)
+    _remove_own_discovery(_legacy_info_path)
+
+
 def register() -> None:
-    global _server, _actions, _info_path, _config_dir_path
+    global _server, _actions, _info_path, _legacy_info_path, _config_dir_path
     from .actions import BlenderActions
     from .server import SERVICE_NAME, BridgeServer, write_json_atomic
 
     _config_dir_path = _resolve_config_dir()
     token_path = os.path.join(_config_dir_path, "live.token")
-    _info_path = os.path.join(_config_dir_path, "live.json")
+    _legacy_info_path = os.path.join(_config_dir_path, "live.json")
+    _info_path = os.path.join(_config_dir_path, f"live-{os.getpid()}.json")
     if not os.path.isfile(token_path):
         print(
             f"Blender MCP Bridge: {token_path} is missing. Run `blender-mcp install-bridge` once, then restart Blender.",
@@ -108,6 +114,8 @@ def register() -> None:
         _server.stop()
         _server = None
         return
+    # Legacy single-file discovery for older servers; new servers read live-<pid>.json files.
+    write_json_atomic(_legacy_info_path, info)
     if not bpy.app.timers.is_registered(_poll):
         # persistent=True keeps the timer alive when file.open loads another .blend.
         bpy.app.timers.register(_poll, first_interval=0.05, persistent=True)

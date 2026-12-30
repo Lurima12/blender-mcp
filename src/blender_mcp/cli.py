@@ -36,6 +36,7 @@ def build_parser() -> argparse.ArgumentParser:
     serve.add_argument("--backend", choices=BACKENDS, help="Override BLENDER_MCP_BACKEND for this run.")
     serve.add_argument("--runtime", choices=RUNTIMES, help="Override BLENDER_MCP_RUNTIME for this run (auto, flatpak, native).")
     serve.add_argument("--file", help="Override BLENDER_MCP_FILE for this run.")
+    serve.add_argument("--live-file", help="Choose one live Blender when several share a config dir (BLENDER_MCP_LIVE_FILE).")
 
     install = sub.add_parser("install-bridge", help="Install the live add-on and enable it when Blender is not running.")
     install.add_argument("--runtime", choices=RUNTIMES, help="Override BLENDER_MCP_RUNTIME for this run (auto, flatpak, native).")
@@ -55,6 +56,8 @@ def _run_serve(args: argparse.Namespace) -> int:
         os.environ["BLENDER_MCP_RUNTIME"] = args.runtime
     if args.file:
         os.environ["BLENDER_MCP_FILE"] = args.file
+    if getattr(args, "live_file", None):
+        os.environ["BLENDER_MCP_LIVE_FILE"] = args.live_file
     config = Config.from_env()
     server = create_server(config)
     if args.transport == "stdio":

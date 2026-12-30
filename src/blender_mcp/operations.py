@@ -350,8 +350,11 @@ def render_image(
     samples: int | None,
     timeout_seconds: float,
     backend: str,
+    execution: str = "worker",
 ) -> dict[str, Any]:
     timeout = _bounded_seconds(timeout_seconds, "timeout_seconds", 1, 1800)
+    if execution not in ("worker", "main_thread"):
+        raise BlenderMcpError("invalid_params", "execution must be 'worker' or 'main_thread'")
     resolved = manager.resolve(backend)
     state = resolved.request("state")
     output = resolve_render_output(output_path, state.get("filepath") or None, manager.config)
@@ -371,7 +374,7 @@ def render_image(
         params["resolution_y"] = resolution_y
     if samples is not None:
         params["samples"] = samples
-    if resolved.mode == "live":
+    if resolved.mode == "live" and execution == "worker":
         settings = {key: value for key, value in params.items() if key != "output_path"}
         result = _run_live_worker(
             manager,
@@ -395,6 +398,8 @@ def render_image(
             if exc.code == "internal_error" and "no camera" in exc.message.lower():
                 raise BlenderMcpError("no_camera", "The active scene has no camera; add one or pass camera=<name>.") from exc
             raise
+        if resolved.mode == "live":
+            result["execution"] = "main_thread"
     dimensions = _png_dimensions(output) if output.exists() else None
     if dimensions is None or not output.exists() or output.stat().st_size == 0:
         try:
@@ -423,8 +428,11 @@ def export_scene(
     apply_modifiers: bool,
     timeout_seconds: float,
     backend: str,
+    execution: str = "worker",
 ) -> dict[str, Any]:
     timeout = _bounded_seconds(timeout_seconds, "timeout_seconds", 1, 1800)
+    if execution not in ("worker", "main_thread"):
+        raise BlenderMcpError("invalid_params", "execution must be 'worker' or 'main_thread'")
     fmt = (fmt or "glb").strip().lower()
     if fmt not in EXPORT_EXTENSIONS:
         raise BlenderMcpError("invalid_format", f"format must be one of: {', '.join(EXPORT_EXTENSIONS)}")
@@ -445,7 +453,7 @@ def export_scene(
         "selected_only": selected_only,
         "apply_modifiers": apply_modifiers,
     }
-    if resolved.mode == "live":
+    if resolved.mode == "live" and execution == "worker":
         result = _run_live_worker(
             manager,
             resolved,
@@ -466,6 +474,8 @@ def export_scene(
                     f"Blender did not finish the export within {timeout:g}s. It may still be exporting; check Blender.",
                 ) from exc
             raise
+        if resolved.mode == "live":
+            result["execution"] = "main_thread"
     if not target.exists() or target.stat().st_size == 0:
         raise BlenderMcpError("export_failed", f"Blender export did not produce {target}.", details={"bridge_result": result})
     result["filepath"] = str(target)
@@ -475,11 +485,11 @@ def export_scene(
     return result
 
 
-def execute_python(manager: BackendManager, code: str, timeout_seconds: float, backend: str) -> dict[str, Any]:
+def execute_python(manager: BackendManager, code: str, timeout_seconds: float, backend: str, read_only: bool = False) -> dict[str, Any]:
     timeout = _bounded_seconds(timeout_seconds, "timeout_seconds", 1, 600)
     resolved = manager.resolve(backend)
     try:
-        result = resolved.request("python.execute", {"code": code}, timeout=timeout)
+        result = resolved.request("python.execute", {"code": code, "read_only": bool(read_only)}, timeout=timeout)
     except BlenderMcpError as exc:
         if exc.code == "bridge_timeout":
             raise BlenderMcpError(

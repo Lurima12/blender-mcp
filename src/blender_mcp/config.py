@@ -66,6 +66,7 @@ class Config:
     backend: str = "auto"
     runtime: str = "auto"
     file: str | None = None
+    live_file: str | None = None
     flatpak_app: str = DEFAULT_FLATPAK_APP
     cmd_override: str | None = None
     timeout: float = DEFAULT_TIMEOUT
@@ -97,6 +98,7 @@ class Config:
             backend=backend,
             runtime=runtime,
             file=os.environ.get("BLENDER_MCP_FILE", "").strip() or None,
+            live_file=os.environ.get("BLENDER_MCP_LIVE_FILE", "").strip() or None,
             flatpak_app=os.environ.get("BLENDER_MCP_FLATPAK_APP", DEFAULT_FLATPAK_APP).strip() or DEFAULT_FLATPAK_APP,
             cmd_override=os.environ.get("BLENDER_MCP_BLENDER_CMD", "").strip() or None,
             timeout=_env_float("BLENDER_MCP_TIMEOUT", DEFAULT_TIMEOUT),

@@ -145,8 +145,11 @@ Headless mode still renders/exports synchronously inside the managed process.
   both refuse to discard unsaved changes unless `discard_unsaved=true`.
 - Render/export verify real output on the host: stale files are removed first,
   then the PNG signature/IHDR dimensions or export file size are checked.
-- Live/headless discovery: `live.json` + `live.token`; a stale `live.json` fails
-  a 0.5 s ping and `auto` falls back to headless. Explicit live returns
+- Live/headless discovery: plugin writes `live-<pid>.json` plus legacy `live.json`;
+  the host reads per-pid files first (ignoring legacy while present) and shares
+  `live.token`. If several editors answer, `BLENDER_MCP_LIVE_FILE` selects one;
+  otherwise `multiple_live_sessions` lists the candidates. Stale discovery fails
+  a 0.5 s ping and `auto` falls back to headless; explicit live returns
   `live_bridge_unavailable` with setup instructions.
 
 ## Undo, backups, and headless session isolation
@@ -169,15 +172,17 @@ Headless mode still renders/exports synchronously inside the managed process.
   id is passed to Blender as `BLENDER_MCP_HEADLESS_ID` (via `flatpak run --env=` in
   Flatpak mode). `headless_main.py` uses those names (legacy fixed names supported
   when no id is set). Two MCP servers can share one config dir; closing one session
-  removes only its files. The live add-on still uses a single `live.json` per config
-  directory.
+  removes only its files. The live add-on writes `live-<pid>.json` per window
+  plus a legacy `live.json`; with several windows, select one via
+  `BLENDER_MCP_LIVE_FILE`/`--live-file` or get `multiple_live_sessions`.
 
 ## Files and environment
 
 | Path | Purpose | Mode |
 |---|---|---|
 | `~/.config/blender-mcp/live.token` | Shared live bridge token. | `0600` |
-| `~/.config/blender-mcp/live.json` | Live discovery (port, pid, filepath, version). | `0644` |
+| `~/.config/blender-mcp/live-<pid>.json` | Per-window live discovery (port, pid, filepath, version). | `0644` |
+| `~/.config/blender-mcp/live.json` | Legacy live discovery copy for older servers; ignored by the host when per-pid files exist. | `0644` |
 | `~/.config/blender-mcp/headless.token` / `.port` | Per-session headless credentials/port. | `0600` / `0644` |
 | `~/.config/blender-mcp/headless.ready` | Written by the headless bridge after listening. | `0644` |
 | `~/.config/blender-mcp/runtime/` | Copy of `headless_main.py` + `blender_mcp_bridge/*.py` readable inside Flatpak. | dir `0700` |
@@ -190,6 +195,7 @@ Headless mode still renders/exports synchronously inside the managed process.
 | `BLENDER_MCP_BACKEND` | `auto` | `auto`, `live`, or `headless`; when set to live/headless, `"auto"` follows it. |
 | `BLENDER_MCP_RUNTIME` | `auto` | `auto`, `flatpak`, or `native`. |
 | `BLENDER_MCP_FILE` | unset | `.blend` file opened when the headless session starts lazily. |
+| `BLENDER_MCP_LIVE_FILE` | unset | Select the live Blender window whose open file matches this path when several answer. |
 | `BLENDER_MCP_FLATPAK_APP` | `org.blender.Blender` | Flatpak app id. |
 | `BLENDER_MCP_BLENDER_CMD` | unset | Highest-priority command prefix replacing both Flatpak and native discovery (e.g. `/opt/blender`). |
 | `BLENDER_MCP_TIMEOUT` | `30` | Bridge request timeout in seconds. |
@@ -283,97 +289,88 @@ tests, ruff, and the check-only gate on pushes and pull requests.
 - `blender_execute_python` marks the file dirty conservatively even if the code
   only read data, so opening another file afterwards needs a save or
   `discard_unsaved=true`. It also pushes one undo step in live mode.
-- Headless sessions are isolated per server process via session ids; live
-  discovery still uses one `live.json` per config dir (run one live Blender per
-  config dir).
+- Headless sessions are isolated per server process via session ids, and live
+  windows use `live-<pid>.json` + `BLENDER_MCP_LIVE_FILE` selection. Live
+  multi-window selection is unit-tested; a two-window live GUI integration test
+  was not run.
 - Undo steps are per bridge call; arbitrary Python can still leave Blender's
   undo stack in a state that doesn't fully match external side effects (files
   written, exports, etc.). Use `blender_backup_file` or git for critical work.
+- Blender 4.x is not verified; only 5.3.0 Flatpak/native are tested.
+- Background render/export still spawns a second Blender process (extra
+  RAM/GPU); `execution="main_thread"` is available as a blocking fallback.
 
-## Remaining limitations and backlog (2026-12-30)
+## Backlog completed on 2026-12-30 (v0.4.0)
 
-Work on these continues on 2026-12-30 with the owner. Nothing here is started
-yet; v0.3.0 is the current shipped behavior. Task IDs match `PROGRESS.md`.
+The 2026-12-30 backlog (CR-3) is complete except B-5. Tasks are kept as design
+notes; current shipped behavior is v0.4.0. Task IDs match `PROGRESS.md`.
 
-### B-1 — Worker snapshots, read-only folders, and resource cost
+### B-1 — Worker snapshots, read-only folders, resource cost (done)
 
-- **Today:** live render/export snapshots the scene to a hidden `.mcp-snapshot-*.blend`
-  next to the saved file when that folder is writable; otherwise it falls back
-  to `<config>/worker/`. Relative texture/library paths can then resolve
-  differently. Each job also uses a second Blender process (extra RAM/GPU).
-- **Proposed approach:** before snapshotting from a read-only/unsaved location,
-  inspect dependencies (`bpy.utils.blend_paths(absolute=True)` / libraries) and
-  either remap relative paths to absolute in the snapshot (via a temporary
-  library remap without saving the user's file) or copy the needed directory
-  structure beside the snapshot. Additionally consider an explicit synchronous
-  fallback execution mode for cases where a second process is unacceptable, or
-  document the worker cost with measurements.
-- **Test plan:** fixture project with a relative texture in a read-only folder;
-  live background render and export must produce correct output; verify snapshot
-  cleanup and that the original `.blend` and dirty state are unchanged.
+- `file.snapshot` now calls `save_as_mainfile(filepath=path, copy=True, relative_remap=True)`.
+  A manual Blender probe with a relative image (`//tex.png`) saved to a
+  read-only project folder and a snapshot in another directory produced
+  `//../proj/tex.png` resolving to the original file in the snapshot.
+- `blender_render_image` / `blender_export_scene` accept
+  `execution="worker"` (default, background snapshot worker) or
+  `execution="main_thread"` (synchronous live GUI RPC, blocks UI, no snapshot,
+  result reports `execution: "main_thread"`). Both paths are exercised in the
+  live integration test. Worker snapshot cost remains: a second Blender process
+  uses extra RAM/GPU while running; there is no automated read-only textured
+  live-worker integration test (manual probe + sync fallback + timeout test).
 
-### B-2 — Undo/redo coverage beyond object add
+### B-2 — Undo/redo coverage beyond object add (done)
 
-- **Today:** the live integration test verifies one step: add `UndoTemp`, call
-  `bpy.ops.ed.undo()`, confirm it is gone and the bridge still works. Other
-  typed mutations (`object.update`, `object.delete`, `material.create`,
-  `material.assign`, `scene.create`, render settings, `python.execute`) call
-  `_push_undo` but are not individually undone/redone in tests.
-- **Proposed approach:** extend the live integration test to perform each
-  mutation, undo it, assert the previous state, redo where Blender supports it,
-  and confirm step ordering/Ctrl+Z semantics. Be careful that undo/redo of scene
-  creation/deletion and material datablocks keeps bridge references valid.
-- **Out of scope:** transactional multi-step undo groups unless the owner asks;
-  external side effects (files, exports) remain outside Blender's undo stack.
+- Live test helper runs undo/redo via `blender_execute_python(read_only=True)`
+  so the helper itself does not push an undo step and clear redo. Verified:
+  add object → undo/redo; delete object → undo/redo; object update → undo/redo
+  (location restored/reapplied); material create → undo removes/redo restores;
+  material assign → undo clears slot/redo restores; bridge stays live after each.
+- Each tool call remains one undo step; no multi-step grouping. External side
+  effects and background worker output files are outside Blender's undo stack.
 
-### B-3 — Multiple live Blender instances sharing one config directory
+### B-3 — Multiple live Blender instances per config directory (done)
 
-- **Today:** headless sessions are isolated via `headless-<id>.*`, but the live
-  add-on writes one `live.json`. Two Blender GUIs using the same config dir would
-  overwrite/race that file.
-- **Proposed approach:** write discovery files keyed by pid/port (plus filepath)
-  or maintain a small registry with explicit instance selection (for example via
-  `BLENDER_MCP_LIVE_PORT`/selector env or project path returned to the caller).
-  Preserve `live.token` mode 0600 and never put the token in discovery files.
-  Update `doctor` and README concurrency notes.
-- **Test plan:** two live Blender GUIs with different profiles/projects sharing
-  one config dir; both instances discoverable or selectable; `auto` never edits
-  the wrong file silently.
+- Add-on writes `live-<pid>.json` and legacy `live.json`; `read_live_infos()`
+  prefers per-pid files. `probe_live_instances()` pings each; `select_live()`
+  uses `BLENDER_MCP_LIVE_FILE` (`--live-file`) to match the resolved filepath,
+  returns None when nothing/selector doesn't match, or raises
+  `multiple_live_sessions` with `details.files/ports` when ambiguous.
+  `doctor` lists all instances. Unit test covers two fake live servers,
+  ambiguity, selection, stale files, legacy suppression; existing single live
+  integration test still passes. A two-window live GUI test was not run.
 
-### B-4 — `blender_execute_python` conservative dirty flag
+### B-4 — `blender_execute_python` read-only flag (done)
 
-- **Today:** any non-empty Python code marks the session dirty even when it only
-  reads `bpy.data`; opening another file afterwards needs save or
-  `discard_unsaved=true`.
-- **Proposed approach:** add an explicit opt-in parameter such as
-  `read_only: bool = false` (or `mark_dirty: bool | None`) to
-  `blender_execute_python`. Safe default stays "mark dirty"; callers that only
-  inspect data can pass the flag. Update schema, docs, unit/integration tests.
+- New `read_only: bool = false` parameter; result includes `read_only`.
+  `read_only=true` skips `_mark_dirty()` and `_push_undo`; default remains
+  conservative. Unit/headless integration test asserts a clean saved session
+  stays clean after `read_only=true` and becomes dirty with default code; live
+  test asserts the same in live mode. Schema/README/TOOLS updated.
 
-### B-5 — Blender 4.x compatibility
+### B-5 — Blender 4.x compatibility (open)
 
-- **Today:** verified on Blender 5.3.0 Flatpak and native; dynamic add-on path
-  detection is version-agnostic, but APIs used by actions (`bpy.ops.ed.undo_push`,
-  glTF/OBJ/STL exporter keywords, geometry/render properties) are only tested on
-  5.3.
-- **Proposed approach:** when a Blender 4.2 LTS/4.5 build is available, run the
-  unit/integration suites with isolated profiles; record exact failures and add
-  compatibility shims where small. If not available, keep the requirement at
-  5.3 and document it. Long-term option: package the add-on as a Blender
-  extension instead of a legacy `scripts/addons` package.
+- Still unverified: no Blender 4.x build was tested. Dynamic add-on path
+  detection and runtime selection are version-agnostic, but action APIs
+  (`undo_push`, exporter keywords, render properties) are only tested on 5.3.0.
+  When a 4.2 LTS/4.5 build is available, run the suites with isolated profiles
+  and add shims or keep the 5.3 requirement. Long-term: package as a Blender
+  extension instead of legacy `scripts/addons`.
 
-### B-6 — Worker timeout/crash cleanup tests
+### B-6 — Worker timeout/crash cleanup tests (done)
 
-- **Today:** `_run_live_worker` kills the process group on timeout and unlinks
-  snapshot/job/result files in `finally`, but no automated test forces this path.
-- **Proposed approach:** test with a tiny fake worker/job or a deliberately slow
-  render/export to hit timeout, assert the process group is gone, the live
-  bridge still answers `state`, and no `.mcp-snapshot-*.blend`, `job-*.json`, or
-  `result-*.json` files remain. Also cover a worker that exits non-zero without
-  writing a result.
+- Live integration test invokes `blender_render_image(..., timeout_seconds=1)`
+  in worker mode, expects `render_timed_out`, verifies the live bridge still
+  answers `state`, no `.*.mcp-snapshot-*.blend` remains in the project dir, and
+  the config `worker/` dir has no leftover job/result/snapshot files. Worker
+  non-zero exits without a result are handled by the same `finally` cleanup and
+  error path in `_run_live_worker`.
 
-### Not planned as part of this backlog
+## Remaining limitations after v0.4.0
 
-- Bundling Blender binaries or weakening the live add-on token model.
-- Moving `bpy` work into Python threads (unsafe; worker processes remain the
-  isolation mechanism).
+- Blender 4.x is unverified (B-5). Only Blender 5.3.0 Flatpak/native are tested.
+- Two-window live Blender selection is unit-tested, not live-GUI-tested with
+  two windows. Workers use a second process (RAM/GPU); read-only relative asset
+  remap was verified manually, not in an automated textured live render test.
+- Undo is per bridge call; arbitrary Python/external side effects are not fully
+  represented.

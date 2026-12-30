@@ -8,7 +8,7 @@ from typing import Any
 
 from .backends import RUNTIME_ADDON_FILES
 from .blender_paths import detect_blender_paths
-from .bridge import probe_live, read_live_info
+from .bridge import probe_live_instances, read_live_infos
 from .config import Config
 from .errors import BlenderMcpError
 from .files import read_json
@@ -98,16 +98,25 @@ def run_doctor(config: Config) -> dict[str, Any]:
             }
         )
 
-    info = read_live_info(config)
-    probe = probe_live(config)
-    if info is None:
-        live_status = "not running (no live.json)"
+    infos = read_live_infos(config)
+    probes = probe_live_instances(config)
+    live_ports = {probe.info.port for probe in probes}
+    live_instances = [{"port": info.port, "filepath": info.filepath or None, "reachable": info.port in live_ports} for info in infos]
+    info = infos[0] if infos else None
+    if not infos:
+        live_status = "not running (no live discovery files)"
         live_ok = True
-    elif probe is not None:
-        live_status = f"reachable on 127.0.0.1:{info.port} (file: {info.filepath or 'unsaved'})"
+    elif probes:
+        if len(probes) == 1:
+            live_status = f"reachable on 127.0.0.1:{probes[0].info.port} (file: {probes[0].info.filepath or 'unsaved'})"
+        else:
+            live_status = (
+                f"{len(probes)} live Blender windows reachable (ports {', '.join(str(p.info.port) for p in probes)}); "
+                "set BLENDER_MCP_LIVE_FILE to choose one"
+            )
         live_ok = True
     else:
-        live_status = "stale live.json; bridge is not answering (will fall back to headless)"
+        live_status = "stale live discovery; bridge is not answering (will fall back to headless)"
         live_ok = False
     checks.append({"name": "live_bridge", "status": "pass" if live_ok else "warn", "detail": live_status})
 
@@ -205,10 +214,11 @@ def run_doctor(config: Config) -> dict[str, Any]:
             "enabled": enabled,
         },
         "live": {
-            "reachable": probe is not None,
-            "discovery_present": info is not None,
+            "reachable": bool(probes),
+            "discovery_present": bool(infos),
             "filepath": info.filepath if info else None,
             "port": info.port if info else None,
+            "instances": live_instances,
             "token_present": live_token_present,
             "token_secure": live_token_secure,
         },

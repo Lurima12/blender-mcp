@@ -14,7 +14,7 @@ from importlib import resources
 from pathlib import Path
 from typing import Any
 
-from .bridge import BridgeClient, LiveProbe, normalize_backend, probe_live
+from .bridge import BridgeClient, LiveProbe, normalize_backend, select_live
 from .config import SERVICE_NAME, Config
 from .errors import BlenderMcpError
 from .files import atomic_write_text, ensure_dir, generate_token, read_json
@@ -288,7 +288,7 @@ class BackendManager:
         with self._lock:
             requested = self._requested(backend)
             if requested in ("auto", "live"):
-                probe = probe_live(self.config)
+                probe = select_live(self.config)
                 if probe is not None:
                     return ResolvedBackend("live", probe.client, probe)
                 if requested == "live":
@@ -309,7 +309,7 @@ class BackendManager:
         with self._lock:
             requested = self._requested(backend)
             if requested in ("auto", "live"):
-                probe = probe_live(self.config)
+                probe = select_live(self.config)
                 if probe is not None:
                     probe.client.request("file.open", {"path": str(target), "discard_unsaved": bool(discard_unsaved)})
                     return ResolvedBackend("live", probe.client, probe)

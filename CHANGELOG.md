@@ -13,6 +13,45 @@ SemVer and documentation/checkpoint entries use ISO dates.
   timeout/crash cleanup) in `PROGRESS.md`, `docs/DEVELOPMENT.md`, and the README;
   removed a stale 0.2.0 known-issue line about missing undo. No code changes.
 
+## [0.4.0] - 2026-12-30
+
+### Added (2026-12-30 backlog, CR-3)
+- **B-1 read-only/relative assets + synchronous fallback:** `file.snapshot` uses
+  `save_as_mainfile(copy=True, relative_remap=True)`. Manual Blender probe with
+  a relative image (`//tex.png`) in a read-only folder and a snapshot elsewhere
+  produced `//../proj/tex.png` resolving to the original file. New
+  `execution="worker"|"main_thread"` on `blender_render_image` and
+  `blender_export_scene`; `main_thread` runs synchronously in the live GUI
+  (blocks UI, result `execution: "main_thread"`), both paths covered in the live
+  integration test.
+- **B-2 undo/redo coverage:** live integration test verifies undo and redo
+  (through `blender_execute_python(read_only=True)` helpers so the helper does
+  not add an undo step) for object add/delete/update and material create/assign;
+  bridge stays live. Each tool call remains one undo step.
+- **B-3 multiple live Blender windows:** add-on writes `live-<pid>.json` plus
+  legacy `live.json`; host reads per-pid files first, pings all, selects via
+  `BLENDER_MCP_LIVE_FILE` (`--live-file`) matching the resolved filepath, or
+  raises `multiple_live_sessions` with `details.files/ports`. `doctor` lists all
+  instances. Unit test covers two live servers, ambiguity, selection, stale
+  files, and legacy suppression; single live GUI test still passes.
+- **B-4 read-only Python flag:** `blender_execute_python(..., read_only=false)`;
+  `read_only=true` skips dirty marking and live undo push, returns
+  `read_only: true`. Verified in headless and live tests (clean session stays
+  clean; default still marks dirty).
+- **B-6 worker timeout cleanup test:** live test calls worker render with
+  `timeout_seconds=1`, gets `render_timed_out`, bridge still answers state, and
+  no snapshot/job/result files remain in project or config worker dirs.
+- Tests: 14 unit + 4 integration (18 total), all passing on 2026-12-30.
+
+### Known limitations (0.4.0)
+- **B-5 open:** Blender 4.x is still unverified (only 5.3.0 Flatpak/native
+  tested). Dynamic path/runtime selection is version-agnostic, but action APIs
+  and exporter keywords were only exercised on 5.3.
+- Multi-window live selection is unit-tested, not live-GUI-tested with two
+  Blender windows. Background workers still use a second Blender process (extra
+  RAM/GPU); the read-only relative-asset remap was verified by manual probe plus
+  the synchronous fallback test, not a textured live-worker integration test.
+
 ## [0.3.0] - 2026-12-29
 
 ### Added (Gelombang 2–3, CR-2)

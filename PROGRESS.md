@@ -2,11 +2,11 @@
 
 ```
 STATE
-milestone:      v0.3.0 shipped; backlog documented  updated: 2026-12-29  by: agent
-done:           live undo steps; backup snapshots; per-session headless isolation; save dirty fix; 17 tests; clean uvx/pipx; release v0.3.0; CI green; remaining limitations + backlog written
-in flight:      none (code frozen; documentation-only change)
-next:           2026-12-30: work the backlog below — B-1 worker snapshots/read-only paths, B-2 undo coverage/redo, B-3 multiple live Blenders, B-4 python dirty flag, B-5 Blender 4.x compatibility, B-6 worker timeout/crash handling
-blocked by:     none
+milestone:      v0.4.0 shipped (2026-12-30 backlog; B-5 open)  updated: 2026-12-30  by: agent
+done:           B-1 relative_remap + main_thread fallback; B-2 undo/redo add/delete/update/material; B-3 multi-live discovery + selector; B-4 read_only Python; B-6 timeout cleanup test; 18 tests pass
+in flight:      final build, checkpoint-v0.4.0 push, release v0.4.0, CI
+next:           publish v0.4.0, record CI/release in final docs checkpoint; only B-5 (Blender 4.x) remains open
+blocked by:     B-5 needs a Blender 4.x build to test
 ```
 
 ## Summary
@@ -80,6 +80,11 @@ GitHub repository `Lurima12/blender-mcp`.
 | 2026-12-29 | Live undo + backup (CR-2) | live integration test | `UndoTemp` reverted by `bpy.ops.ed.undo()` (FINISHED), bridge stayed live; backup `.blend` saved under `backups/files` from unsaved live session; headless backup also created |
 | 2026-12-29 | Headless isolation (CR-2) | integration test `test_two_headless_sessions_share_one_config_dir` | two `headless-<id>.ready` files, independent scenes A/B, closing first left second alive and its ready file intact |
 | 2026-12-29 | Full suite 0.3.0 | `.venv/bin/python -m pytest tests/unit tests/integration -q` | 17 passed in 62.13 s; ruff clean |
+| 2026-12-30 | B-1 relative remap probe | Blender `-b` probe: relative `//tex.png` in read-only folder, snapshot in other dir | snapshot image path `//../proj/tex.png` resolves to original existing file; main_thread render/export tested in live suite |
+| 2026-12-30 | B-2 undo/redo coverage | live integration test with `read_only=true` undo/redo helpers | add, delete, update, material create, material assign all undo and redo; bridge stays live |
+| 2026-12-30 | B-3 multi live windows | unit `test_multiple_live_sessions_discovery_and_selection` + live test | two fake windows discovered; ambiguity → `multiple_live_sessions`; selector picks file; legacy ignored; live single-window test still passes |
+| 2026-12-30 | B-4/B-6 | headless + live integration tests | read_only Python leaves session clean, default marks dirty; 1 s worker timeout → `render_timed_out`, no leftover snapshot/job/result, bridge live |
+| 2026-12-30 | Full suite 0.4.0 | `.venv/bin/python -m pytest tests/unit tests/integration -q` | 18 passed in 62.70 s; ruff clean |
 | 2026-12-29 | Clean install 0.3.0 | `scripts/clean-install-check.sh` at `ca0fd7e` | clean uvx cache + pipx venv print `blender-mcp 0.3.0`; unpacked `.mcpb` entry prints 0.3.0 |
 | 2026-12-29 | Release v0.3.0 | `gh release create v0.3.0 dist/*` | `blender-mcp.mcpb`, `blender_mcp-0.3.0-py3-none-any.whl`, sdist at https://github.com/Lurima12/blender-mcp/releases/tag/v0.3.0 |
 | 2026-12-29 | GitHub Actions CI 0.3.0 | run 52551146965 on code commit `ca0fd7e` | success (ruff, checkpoint gate, 13 unit tests on Python 3.12) |
@@ -97,25 +102,24 @@ GitHub repository `Lurima12/blender-mcp`.
 
 None blocking. Future decisions `D1..D4` are tracked in `ARCHITECTURE.md`.
 
-## Known issues (0.3.0)
+## Known issues (0.4.0)
 
-- Live background render/export uses a second Blender process (extra RAM/GPU);
-  read-only source folders place the snapshot in the server config folder,
-  where relative asset paths may resolve differently.
-- `blender_execute_python` marks the file dirty conservatively even for
-  read-only code, so opening another file afterwards needs save or
-  `discard_unsaved=true`. It pushes one undo step in live mode.
+- **B-5 open:** Blender 4.x is unverified; only 5.3.0 Flatpak/native tested.
+- Two-window live Blender selection (`live-<pid>.json` + `BLENDER_MCP_LIVE_FILE`)
+  is unit-tested, not live-GUI-tested with two windows.
+- Background render/export uses a second Blender process (extra RAM/GPU);
+  `execution="main_thread"` is a blocking fallback. Read-only relative-asset
+  remap (`relative_remap=True`) was verified by manual Blender probe, not an
+  automated textured live-worker integration test.
 - Undo steps cover bridge calls; arbitrary Python/external side effects are not
-  fully represented. Live `live.json` discovery is single-instance per config
-  dir (headless sessions are isolated with `headless-<id>.*`).
-- Worker timeout/crash cleanup paths exist (`finally` unlink + killpg) but are
-  not yet exercised by an automated test.
+  fully represented. `read_only=true` Python skips dirty/undo; default remains
+  conservative.
 
-## Backlog — next session (2026-12-30)
+## Backlog — 2026-12-30 (B-1–B-4, B-6 completed; B-5 open)
 
-Owner will continue tomorrow to fix the remaining limitations. Do not start
-these without the owner's go-ahead; detailed notes are in
-`docs/DEVELOPMENT.md#remaining-limitations-and-backlog-2026-12-30`.
+B-1, B-2, B-3, B-4, and B-6 were implemented and verified on 2026-12-30; B-5
+(Blender 4.x compatibility) remains open. Details are kept as design notes in
+`docs/DEVELOPMENT.md#backlog-completed-on-2026-12-30-v040`.
 
 | ID | Limitation to fix | Approach / files | Done when |
 |---|---|---|---|

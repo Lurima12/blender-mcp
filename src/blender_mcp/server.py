@@ -220,6 +220,7 @@ def create_server(config: Config | None = None, manager: BackendManager | None =
         resolution_y: int | None = None,
         samples: int | None = None,
         timeout_seconds: float = 180,
+        execution: Literal["worker", "main_thread"] = "worker",
         backend: BackendMode = "auto",
     ) -> dict[str, Any]:
         """Render the active scene to a PNG. engine: BLENDER_EEVEE, CYCLES, or BLENDER_WORKBENCH; supplied settings persist on the scene."""
@@ -234,6 +235,7 @@ def create_server(config: Config | None = None, manager: BackendManager | None =
             samples=samples,
             timeout_seconds=timeout_seconds,
             backend=backend,
+            execution=execution,
         )
 
     @server.tool()
@@ -243,6 +245,7 @@ def create_server(config: Config | None = None, manager: BackendManager | None =
         selected_only: bool = False,
         apply_modifiers: bool = True,
         timeout_seconds: float = 120,
+        execution: Literal["worker", "main_thread"] = "worker",
         backend: BackendMode = "auto",
     ) -> dict[str, Any]:
         """Export the active scene as glb, gltf, fbx, obj, or stl. The matching extension is appended when missing."""
@@ -255,15 +258,23 @@ def create_server(config: Config | None = None, manager: BackendManager | None =
             apply_modifiers=apply_modifiers,
             timeout_seconds=timeout_seconds,
             backend=backend,
+            execution=execution,
         )
 
     @server.tool()
-    def blender_execute_python(code: str, timeout_seconds: float = 30, backend: BackendMode = "auto") -> dict[str, Any]:
-        """Execute Python in Blender and return {result, stdout, stderr}.
+    def blender_execute_python(
+        code: str,
+        timeout_seconds: float = 30,
+        read_only: bool = False,
+        backend: BackendMode = "auto",
+    ) -> dict[str, Any]:
+        """Execute Python in Blender and return {result, stdout, stderr, read_only}.
 
         `bpy`, `bmesh`, `mathutils`, `Vector`, `Matrix`, `C` (context), `D` (data), and `scene` are in scope.
-        An expression value or `result` variable is returned.
+        An expression value or `result` variable is returned. Non-empty code marks the session dirty and
+        pushes an undo step in live mode unless read_only=true; pass read_only=true only for code that
+        does not modify Blender data.
         """
-        return _call(operations.execute_python, mgr, code, timeout_seconds, backend)
+        return _call(operations.execute_python, mgr, code, timeout_seconds, backend, read_only)
 
     return server

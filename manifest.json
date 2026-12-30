@@ -2,7 +2,7 @@
   "manifest_version": "0.4",
   "name": "blender-mcp",
   "display_name": "Blender MCP",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Control Blender 5.3 (Flatpak) from an AI assistant: scenes, objects, materials, render, export, and Python fallback, with headless and live GUI modes.",
   "author": {
     "name": "Lurima12",

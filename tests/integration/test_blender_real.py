@@ -208,6 +208,13 @@ def test_headless_full_workflow(manager, home_tmp):
     state_saved = operations.get_state(manager, "headless")
     assert state_saved["filepath"] == str((home_tmp / "test.blend").resolve()) and state_saved["dirty"] is False
 
+    # B-4: read_only Python does not mark the saved session dirty; default Python still does.
+    ro = operations.execute_python(manager, "len(C.scene.objects)", 30, "headless", read_only=True)
+    assert ro["result"] == 5 and ro["read_only"] is True
+    assert operations.get_state(manager, "headless")["dirty"] is False
+    operations.execute_python(manager, "result = len(C.scene.objects)", 30, "headless")
+    assert operations.get_state(manager, "headless")["dirty"] is True
+
     rendered = operations.render_image(
         manager,
         output_path="renders/frame.png",
@@ -365,20 +372,36 @@ def test_live_gui_and_auto_fallback(home_tmp):
         scene = operations.create_scene(mgr, "LiveScene", "auto")
         assert scene["active"] == "LiveScene"
 
-        # Live undo: each typed mutation pushes an undo step; Ctrl+Z (bpy.ops.ed.undo) must revert it.
+        # Live undo/redo (B-2): each typed mutation pushes an undo step; undo/redo via read_only Python.
+        def live_undo_redo(operation: str) -> list[str]:
+            result = operations.execute_python(
+                mgr,
+                f"C.scene  # keep context\nr = bpy.ops.ed.{operation}()\nresult = sorted(o.name for o in C.scene.objects)",
+                30,
+                "auto",
+                read_only=True,
+            )
+            assert result["backend"] == "live" and result["read_only"] is True
+            return result["result"]
+
         operations.add_object(mgr, {"object_type": "MESH", "primitive": "cube", "name": "UndoTemp"}, "auto")
-        undo_result = operations.execute_python(
-            mgr,
-            'r = bpy.ops.ed.undo()\nresult = {"objects": sorted(o.name for o in C.scene.objects), "undo": sorted(r)}',
-            30,
-            "auto",
-        )
-        assert undo_result["backend"] == "live" and undo_result["result"]["undo"] == ["FINISHED"]
-        assert "UndoTemp" not in undo_result["result"]["objects"]
-        assert {o["name"] for o in operations.list_objects(mgr, None, "auto")["objects"]} == set()
+        after_add_undo = live_undo_redo("undo")
+        assert "UndoTemp" not in after_add_undo
+        assert "UndoTemp" in live_undo_redo("redo")
+        # Delete is undoable/redoable too.
+        operations.delete_object(mgr, "UndoTemp", "auto")
+        assert "UndoTemp" not in [o["name"] for o in operations.list_objects(mgr, None, "auto")["objects"]]
+        assert "UndoTemp" in live_undo_redo("undo")
+        assert "UndoTemp" not in live_undo_redo("redo")
 
         box = operations.add_object(mgr, {"object_type": "MESH", "primitive": "cube", "name": "LiveBox", "location": [0, 0, 1]}, "auto")
         assert box["type"] == "MESH" and box["backend"] == "live"
+        # B-2: object.update is undoable/redoable.
+        operations.update_object(mgr, {"name": "LiveBox", "location": [9, 9, 9]}, "auto")
+        live_undo_redo("undo")
+        assert operations.get_object(mgr, "LiveBox", "auto")["location"] == [0.0, 0.0, 1.0]
+        live_undo_redo("redo")
+        assert operations.get_object(mgr, "LiveBox", "auto")["location"] == [9.0, 9.0, 9.0]
         operations.add_object(
             mgr, {"object_type": "CAMERA", "name": "LiveCam", "location": [0, -6, 2], "rotation_degrees": [70, 0, 0]}, "auto"
         )
@@ -387,7 +410,16 @@ def test_live_gui_and_auto_fallback(home_tmp):
         )
         mat = operations.create_material(mgr, {"name": "LiveMat", "base_color": [0.2, 0.5, 0.9, 1.0], "roughness": 0.4}, "auto")
         assert mat["backend"] == "live"
+        # B-2: material create and assign are undoable/redoable.
+        live_undo_redo("undo")
+        assert "LiveMat" not in {m["name"] for m in operations.list_materials(mgr, "auto")["materials"]}
+        live_undo_redo("redo")
+        assert "LiveMat" in {m["name"] for m in operations.list_materials(mgr, "auto")["materials"]}
         operations.assign_material(mgr, "LiveBox", "LiveMat", "auto")
+        live_undo_redo("undo")
+        assert operations.get_object(mgr, "LiveBox", "auto")["materials"] == []
+        live_undo_redo("redo")
+        assert operations.get_object(mgr, "LiveBox", "auto")["materials"] == ["LiveMat"]
         updated = operations.update_object(mgr, {"name": "LiveBox", "location": [0, 0, 2], "scale": [1.25, 1.25, 1.25]}, "auto")
         assert updated["backend"] == "live" and updated["dimensions"] == [2.5, 2.5, 2.5]
 
@@ -411,6 +443,31 @@ def test_live_gui_and_auto_fallback(home_tmp):
         saved = operations.save_file(mgr, str(project / "live.blend"), "auto")
         assert saved["backend"] == "live" and Path(saved["filepath"]) == (project / "live.blend").resolve()
         assert saved["dirty"] is False and Path(saved["filepath"]).exists()
+
+        # B-4 in live mode: read_only Python leaves the clean state untouched.
+        ro_live = operations.execute_python(mgr, "len(C.scene.objects)", 30, "auto", read_only=True)
+        assert ro_live["backend"] == "live" and ro_live["read_only"] is True
+        assert operations.get_state(mgr, "auto")["dirty"] is False
+
+        # B-6: a worker timeout is killed and cleaned up without leaving snapshot/job/result files or killing the bridge.
+        with pytest.raises(BlenderMcpError) as excinfo:
+            operations.render_image(
+                mgr,
+                output_path=str(project / "timeout.png"),
+                camera="LiveCam",
+                engine="CYCLES",
+                resolution_x=160,
+                resolution_y=120,
+                samples=4,
+                timeout_seconds=1,
+                backend="auto",
+            )
+        assert excinfo.value.code == "render_timed_out"
+        assert mgr.get_state("auto")["backend"] == "live"
+        assert not list(project.glob(".*.mcp-snapshot-*.blend"))
+        worker_dir = cfg.config_dir / "worker"
+        leftovers = [p.name for p in worker_dir.glob("*")] if worker_dir.is_dir() else []
+        assert leftovers == [], leftovers
 
         # Live render runs in a background worker. While it runs, the bridge must keep answering quickly.
         render_box: dict = {}
@@ -466,6 +523,35 @@ def test_live_gui_and_auto_fallback(home_tmp):
         )
         assert exported["backend"] == "live" and Path(exported["filepath"]).exists()
         assert exported.get("background_worker") is True and exported.get("execution") == "background_worker"
+
+        # B-1: explicit synchronous fallback on the live main thread (no worker snapshot).
+        sync_render = operations.render_image(
+            mgr,
+            output_path=str(project / "live-sync.png"),
+            camera="LiveCam",
+            engine="CYCLES",
+            resolution_x=160,
+            resolution_y=120,
+            samples=4,
+            timeout_seconds=60,
+            backend="auto",
+            execution="main_thread",
+        )
+        assert sync_render["backend"] == "live" and sync_render["execution"] == "main_thread"
+        assert "background_worker" not in sync_render
+        assert _png_size(Path(sync_render["output_path"])) == (160, 120)
+        sync_export = operations.export_scene(
+            mgr,
+            filepath=str(project / "live-sync.glb"),
+            fmt="glb",
+            selected_only=False,
+            apply_modifiers=True,
+            timeout_seconds=60,
+            backend="auto",
+            execution="main_thread",
+        )
+        assert sync_export["backend"] == "live" and sync_export["execution"] == "main_thread"
+        assert Path(sync_export["filepath"]).exists()
 
         # Save a copy, then reopen the original in the live GUI: the persistent timer must keep the bridge alive.
         copy = operations.save_file(mgr, str(project / "copy.blend"), "auto")

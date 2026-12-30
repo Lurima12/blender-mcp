@@ -345,7 +345,9 @@ class BlenderActions:
                 self._push_undo("render settings")
         was_dirty = self._is_dirty()
         try:
-            result = bpy.ops.wm.save_as_mainfile(filepath=path, copy=True)
+            # relative_remap keeps relative asset paths pointing at their original files when the
+            # snapshot is written to another directory (for example a read-only source folder).
+            result = bpy.ops.wm.save_as_mainfile(filepath=path, copy=True, relative_remap=True)
         except RuntimeError as exc:
             raise ActionError("snapshot_failed", f"Blender could not create a snapshot: {exc}") from exc
         if "FINISHED" not in result or not os.path.isfile(path):
@@ -868,7 +870,8 @@ class BlenderActions:
         except Exception as exc:
             tail = traceback.format_exc(limit=6)
             raise ActionError("python_runtime_error", f"{type(exc).__name__}: {exc}\n{tail}") from exc
-        if code.strip():
+        read_only = bool(params.get("read_only", False))
+        if code.strip() and not read_only:
             # Arbitrary Python may have changed data; be conservative so unsaved changes are guarded.
             self._mark_dirty()
             self._push_undo("python")
@@ -877,4 +880,5 @@ class BlenderActions:
             "stdout": stdout.getvalue(),
             "stderr": stderr.getvalue(),
             "mode": self.mode,
+            "read_only": read_only,
         }

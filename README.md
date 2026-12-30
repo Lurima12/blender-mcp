@@ -11,7 +11,8 @@ MCP-capable client: Claude, ChatGPT, Cursor, Grok, and others.
   empties), materials, rendering PNG images, exporting GLB/glTF/FBX/OBJ/STL,
   and opening/saving `.blend` files.
 - **A Python fallback** (`blender_execute_python`) for everything the typed
-  tools do not cover.
+  tools do not cover. Pass `read_only=true` for inspection-only code so the
+  session is not marked dirty or given an undo step.
 - **Two ways to work, live first:**
   - **Live** — edits the Blender window you already have open through a small
     add-on bridge, so you can watch changes happen. In live mode, render and
@@ -22,8 +23,10 @@ MCP-capable client: Claude, ChatGPT, Cursor, Grok, and others.
   - In the default `auto` mode, the server **always uses the live Blender
     first** and only falls back to headless when no live add-on bridge answers.
 - **Undo steps + backup snapshots:** live typed edits push Blender undo steps
-  (Ctrl+Z reverts them), and `blender_backup_file` saves a `.blend` snapshot of
-  the current session (including unsaved edits) under the config backups folder.
+  (add/update/delete object, material create/assign, scene create, render
+  settings, Python; verified with undo and redo), and `blender_backup_file`
+  saves a `.blend` snapshot of the current session (including unsaved edits)
+  under the config backups folder.
 - **stdio** for local clients and **Streamable HTTP with required bearer
   authentication** for remote-capable clients.
 
@@ -232,7 +235,8 @@ blender-mcp serve --transport http --host 127.0.0.1 --port 8766
   file (or switching the headless process) is refused while the bridge knows
   about unsaved edits, unless you ask it to discard them with
   `discard_unsaved=true`. `blender_execute_python` is treated as a possible
-  edit, so it marks the file dirty. Save deliberately with `blender_save_file`.
+  edit, so it marks the file dirty unless you pass `read_only=true`. Save
+  deliberately with `blender_save_file`.
 - **Render settings persist.** `blender_render_image` changes the active
   scene's camera, engine, resolution, and samples when you pass those arguments.
 - **Live render/export uses a temporary snapshot.** In live mode the server
@@ -240,16 +244,24 @@ blender-mcp serve --transport http --host 127.0.0.1 --port 8766
   process on it, and deletes the copy afterwards. It needs extra memory/GPU while
   running; the helper process ignores your add-ons/preferences. If the saved
   `.blend` folder is read-only, the snapshot goes to the server config folder
-  instead (relative asset paths may then resolve differently).
+  with `relative_remap=True`, so relative asset paths still point at the
+  original files. Pass `execution="main_thread"` to `blender_render_image` /
+  `blender_export_scene` to run synchronously in the live GUI instead (blocks
+  the UI, no second process). Worker timeouts kill the helper and remove the
+  temporary snapshot/job/result files.
+- **Multiple live Blender windows:** each add-on writes `live-<pid>.json` (plus
+  legacy `live.json`). If several Blender windows answer, select one with
+  `BLENDER_MCP_LIVE_FILE=/path/to/file.blend` (or `--live-file`) or the tool
+  returns `multiple_live_sessions` listing the open files instead of guessing.
 - **Python execution is unrestricted** inside Blender and runs with your user
   permissions. Only connect clients you trust.
 - **Tokens are passwords.** Bridge traffic stays on `127.0.0.1`,
   `~/.config/blender-mcp/live.token` is mode `600`, and HTTP always requires a
   bearer token. Never commit or paste tokens, and use TLS for remote access.
-- **Concurrent MCP servers:** headless sessions use per-session
-  `headless-<id>.token/port/ready` files, so multiple server processes can share
-  one config folder. The live add-on uses one `live.json` per config folder, so
-  run one live Blender bridge per config dir.
+- **Concurrent MCP servers / windows:** headless sessions use per-session
+  `headless-<id>.token/port/ready` files, and each live Blender writes
+  `live-<pid>.json`; multiple servers/windows can share one config folder.
+  Select a live window with `BLENDER_MCP_LIVE_FILE` when more than one answers.
 - **File location:** Flatpak Blender can read and write files under your home
   directory, but not host `/tmp`; keep `.blend` files and outputs under your
   home folder in Flatpak mode. Native Blender has no such restriction.
@@ -261,6 +273,7 @@ blender-mcp serve --transport http --host 127.0.0.1 --port 8766
 | `blender-mcp: command not found` | Open a new terminal after `pipx ensurepath`, or run `uv tool install --from git+https://github.com/Lurima12/blender-mcp.git blender-mcp`. In GUI clients use the full path from `which uvx` or `which blender-mcp`. |
 | `app_not_found` / Blender not found | Flatpak: install it with `flatpak install flathub org.blender.Blender`; confirm `flatpak run --command=blender org.blender.Blender --version` prints 5.3.x. Native: put an executable `blender` on `PATH`, or set `BLENDER_MCP_BLENDER_CMD=/full/path/to/blender`. Run `blender-mcp doctor` to see the selected runtime. |
 | Both native and Flatpak Blender are installed; wrong one is used | `auto` prefers Flatpak. Use `BLENDER_MCP_RUNTIME=native` (or `flatpak`), or pass `--runtime native` to `blender-mcp install-bridge` / `serve` / `doctor`. |
+| `multiple_live_sessions` when several Blender windows are open | Set `BLENDER_MCP_LIVE_FILE=/path/to/file.blend` (or `blender-mcp serve --live-file /path`) to choose one, or use `backend="headless"`. `blender-mcp doctor` lists the instances. |
 | Installer cannot detect the add-ons folder (`addon_path_detection_failed`) | The selected Blender did not start. Check `blender-mcp doctor`; update `doctor`'s add-on path hint. Set `BLENDER_MCP_ADDONS_DIR` explicitly if you use an unusual build. |
 | Client cannot fetch the repository | It is private. Run `gh auth login` and `gh auth setup-git` for your user, then retry `uvx ...`. |
 | Live bridge is not detected (`live_bridge_unavailable`) | Run `blender-mcp install-bridge`. If Blender was already open, close and restart it, then check `Edit > Preferences > Add-ons` and enable **Blender MCP Bridge** if needed. `blender-mcp doctor` shows installed/enabled/reachable state. Ask the assistant to use `backend="live"` to diagnose; `auto` falls back to headless. |
