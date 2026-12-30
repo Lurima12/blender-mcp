@@ -2,10 +2,10 @@
 
 ```
 STATE
-milestone:      v0.4.0 shipped (2026-12-30 backlog; B-5 open)  updated: 2026-12-30  by: agent
-done:           B-1 relative_remap + main_thread fallback; B-2 undo/redo add/delete/update/material; B-3 multi-live discovery + selector; B-4 read_only Python; B-6 timeout cleanup test; 18 tests pass
-in flight:      final build, checkpoint-v0.4.0 push, release v0.4.0, CI
-next:           publish v0.4.0, record CI/release in final docs checkpoint; only B-5 (Blender 4.x) remains open
+milestone:      v0.4.0 shipped (B-1–B-4, B-6 done; B-5 open)  updated: 2026-12-30  by: agent
+done:           relative_remap + main_thread fallback; undo/redo add/delete/update/material; multi-live discovery + selector; read_only Python; timeout cleanup test; 18 tests; clean uvx/pipx; release v0.4.0; CI green
+in flight:      none
+next:           B-5 (Blender 4.x) only — needs a Blender 4.x build; other limits documented (two-window live GUI test, worker cost, undo scope)
 blocked by:     B-5 needs a Blender 4.x build to test
 ```
 
@@ -85,6 +85,9 @@ GitHub repository `Lurima12/blender-mcp`.
 | 2026-12-30 | B-3 multi live windows | unit `test_multiple_live_sessions_discovery_and_selection` + live test | two fake windows discovered; ambiguity → `multiple_live_sessions`; selector picks file; legacy ignored; live single-window test still passes |
 | 2026-12-30 | B-4/B-6 | headless + live integration tests | read_only Python leaves session clean, default marks dirty; 1 s worker timeout → `render_timed_out`, no leftover snapshot/job/result, bridge live |
 | 2026-12-30 | Full suite 0.4.0 | `.venv/bin/python -m pytest tests/unit tests/integration -q` | 18 passed in 62.70 s; ruff clean |
+| 2026-12-30 | Clean install 0.4.0 | `scripts/clean-install-check.sh` at `b3e1e1e` | clean uvx + pipx print `blender-mcp 0.4.0`; unpacked `.mcpb` entry prints 0.4.0 |
+| 2026-12-30 | Release v0.4.0 | `gh release create v0.4.0 dist/*` | `.mcpb`, wheel 0.4.0, sdist at https://github.com/Lurima12/blender-mcp/releases/tag/v0.4.0 |
+| 2026-12-30 | GitHub Actions CI 0.4.0 | run 52664203158 on code commit `b3e1e1e` | success (ruff, checkpoint gate, 14 unit tests on Python 3.12) |
 | 2026-12-29 | Clean install 0.3.0 | `scripts/clean-install-check.sh` at `ca0fd7e` | clean uvx cache + pipx venv print `blender-mcp 0.3.0`; unpacked `.mcpb` entry prints 0.3.0 |
 | 2026-12-29 | Release v0.3.0 | `gh release create v0.3.0 dist/*` | `blender-mcp.mcpb`, `blender_mcp-0.3.0-py3-none-any.whl`, sdist at https://github.com/Lurima12/blender-mcp/releases/tag/v0.3.0 |
 | 2026-12-29 | GitHub Actions CI 0.3.0 | run 52551146965 on code commit `ca0fd7e` | success (ruff, checkpoint gate, 13 unit tests on Python 3.12) |

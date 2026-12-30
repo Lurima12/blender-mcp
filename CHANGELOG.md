@@ -43,6 +43,13 @@ SemVer and documentation/checkpoint entries use ISO dates.
   no snapshot/job/result files remain in project or config worker dirs.
 - Tests: 14 unit + 4 integration (18 total), all passing on 2026-12-30.
 
+### Release (2026-12-30)
+- GitHub release `v0.4.0` with `blender-mcp.mcpb`, wheel, sdist:
+  https://github.com/Lurima12/blender-mcp/releases/tag/v0.4.0
+- Clean uvx/pipx installs print `blender-mcp 0.4.0`; unpacked `.mcpb` entry
+  prints 0.4.0; CI run 52664203158 (Python 3.12, 14 unit tests + ruff + gate)
+  passed on code commit `b3e1e1e`.
+
 ### Known limitations (0.4.0)
 - **B-5 open:** Blender 4.x is still unverified (only 5.3.0 Flatpak/native
   tested). Dynamic path/runtime selection is version-agnostic, but action APIs
